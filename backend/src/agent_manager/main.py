@@ -1,5 +1,5 @@
 """
-应用入口，负责创建 FastAPI 实例、注册中间件与路由，并在启动时完成建表。
+应用入口，负责创建 FastAPI 实例、注册中间件、异常处理器与路由，并在启动时完成建表。
 
 建表只使用当前 Model 定义生成完整 Schema，不引入数据库迁移链。
 """
@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .api.accounts import router as accounts_router
+from .api.response import register_exception_handlers
 from .core.config import settings
 from .db.session import Base, engine
 from .models.account import Account  # noqa: F401  导入以注册到 Base.metadata
@@ -16,9 +17,11 @@ from .models.credential import Credential  # noqa: F401  导入以注册到 Base
 
 app = FastAPI()
 
+register_exception_handlers(app)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
