@@ -1,6 +1,7 @@
 /**
  * 账号相关类型，字段与 backend/src/agent_manager/schemas/accounts.py 保持一致。
  */
+import type { LoginMode } from './login';
 
 /** 平台标识。后端存自由字符串，这里按首期支持范围给出可选项。 */
 export type Platform = 'WorkBuddy' | 'TRAE';
@@ -8,12 +9,24 @@ export type Platform = 'WorkBuddy' | 'TRAE';
 /** 账号状态，见设计文档 2.3。 */
 export type AccountStatus = 'ACTIVE' | 'DISABLED' | 'EXPIRED' | 'ERROR' | 'UNKNOWN';
 
+/** 凭据来源，与 backend/src/agent_manager/schemas/credential.py 对齐。 */
+export type CredentialKind = 'manual' | 'cookie';
+
+/** 读取侧可见的凭据元信息，不含任何凭据内容。 */
+export interface CredentialSummary {
+  kind: CredentialKind;
+  captured_at: string;
+  expires_at: string | null;
+  has_secret: boolean;
+}
+
 export interface Account {
   id: string;
   platform: string;
   name: string;
   account_identifier: string;
   credential_id: string | null;
+  credential_summary: CredentialSummary | null;
   status: AccountStatus;
   enabled: boolean;
   notes: string | null;
@@ -64,4 +77,24 @@ export const STATUS_META: Record<AccountStatus, { label: string; tone: string }>
 /** 取状态展示元数据；后端存的是自由字符串，未知值按「未知」处理而不是抛错。 */
 export function getStatusMeta(status: string): { label: string; tone: string } {
   return STATUS_META[status as AccountStatus] ?? STATUS_META.UNKNOWN;
+}
+
+/** 凭据来源展示名。 */
+export const CREDENTIAL_KIND_LABELS: Record<CredentialKind, string> = {
+  manual: '手工录入',
+  cookie: '浏览器会话',
+};
+
+/** 凭据是否已过期；无过期时间视为长期有效。 */
+export function isCredentialExpired(summary: CredentialSummary): boolean {
+  return summary.expires_at !== null && new Date(summary.expires_at).getTime() <= Date.now();
+}
+
+/** 平台声明，由 /accounts/platforms 下发。 */
+export interface PlatformInfo {
+  key: string;
+  display_name: string;
+  login_modes: LoginMode[];
+  capabilities: string[];
+  login_url: string | null;
 }

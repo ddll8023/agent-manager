@@ -4,9 +4,9 @@
 
 ## 职责与入口
 
-负责账号这一实体的完整生命周期：新增、编辑、删除、启用停用，以及登录凭据的加密存储与随账号清理。界面侧提供列表浏览、抽屉表单录入、行内开关切换与危险删除确认。
+负责账号这一实体的完整生命周期：新增、编辑、删除、启用停用，以及登录凭据的加密存储与随账号清理。界面侧提供列表浏览、抽屉表单录入、行内开关切换与危险删除确认。同时持有平台声明（`adapters/base.py`）：支持哪些平台、各平台具备哪些登录方式与能力。
 
-它不负责：账号有效性检测（`/verify` 未实现，需要平台 adapter）、额度查询、签到、账号分组。这些能力一旦落地，凭据读取应通过本模块的 service 而非直接访问模型。
+它不负责：账号有效性检测（`/verify` 未实现，需要平台 adapter）、登录会话（见 [登录会话](auth.md)）、额度查询、签到、账号分组。这些能力一旦落地，凭据读取应通过本模块的 service 而非直接访问模型。
 
 入口分为协议与界面两侧：
 
@@ -21,15 +21,18 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `backend/src/agent_manager/api/accounts.py` | 五个路由，逐个转调 service，统一用 `success()` 包装 |
-| `backend/src/agent_manager/services/accounts.py` | 业务编排：`_save_credential()` 加密写入或就地覆写凭据，`create/update/delete` 维护凭据与账号的一致性 |
-| `backend/src/agent_manager/schemas/accounts.py` | `AccountCreate` / `AccountUpdate` 接收 `credential` 明文；`AccountRead` 只回传 `credential_id` |
+| `backend/src/agent_manager/api/accounts.py` | 五个路由，逐个转调 service，统一用 `success()` 与 `to_read*()` 包装 |
+| `backend/src/agent_manager/services/accounts.py` | 业务编排：`save_credential()` 写入或就地覆写凭据，`to_read()` / `to_read_list()` 注入凭据摘要，`create/update/delete` 维护凭据与账号的一致性 |
+| `backend/src/agent_manager/services/credentials.py` | 凭据加解密的唯一入口：`encode()` / `decode()` / `summarize()`；非 JSON 的历史数据按 manual 读回 |
+| `backend/src/agent_manager/adapters/base.py` | 平台声明：`PLATFORMS`、登录方式、能力集；`get_platform()` 校验，创建账号时拒绝未登记平台 |
+| `backend/src/agent_manager/schemas/accounts.py` | `AccountCreate` / `AccountUpdate` 接收 `credential` 明文；`AccountRead` 回传 `credential_id` 与 `credential_summary` |
+| `backend/src/agent_manager/schemas/credential.py` | `CredentialPayload`（写入结构）与 `CredentialSummary`（读取摘要） |
 | `backend/src/agent_manager/models/account.py` | `accounts` 表：平台、名称、标识、`credential_id`、状态、启用位、备注、时间戳 |
 | `backend/src/agent_manager/models/credential.py` | `credentials` 表：仅存 `encrypted_data` 密文与时间戳 |
-| `frontend/src/pages/accounts/AccountsView.vue` | 列表、空态、启用开关（乐观更新）、删除确认框、抽屉开关状态 |
-| `frontend/src/components/AccountFormDrawer.vue` | 新增/编辑表单：平台单选、名称、标识、凭据、备注；校验与提交 |
+| `frontend/src/pages/accounts/AccountsView.vue` | 列表、空态、凭据来源列、启用开关（乐观更新）、删除确认框、抽屉开关状态 |
+| `frontend/src/components/AccountFormDrawer.vue` | 新增/编辑表单：平台单选、名称、标识、凭据、备注；编辑态展示已有凭据来源与录入时间 |
 | `frontend/src/api/accounts.ts` | 五个接口的薄封装，`account_id` 以查询参数传递 |
-| `frontend/src/types/account.ts` | `Account` 等类型、`PLATFORM_OPTIONS`、`STATUS_META` 与 `getStatusMeta()` |
+| `frontend/src/types/account.ts` | `Account`、`CredentialSummary` 等类型，`PLATFORM_OPTIONS`、`STATUS_META`、`CREDENTIAL_KIND_LABELS` 与判定函数 |
 
 ### 跨模块与公共能力
 
@@ -50,35 +53,56 @@
 AccountFormDrawer 提交
   → POST /accounts/create  {platform, name, account_identifier, notes?, credential?}
   → AccountService.create_account()
+      ├─ get_platform() 校验平台已登记，未登记直接 400
       ├─ 先 add(Account)
-      └─ 有 credential → _save_credential(): encrypt_credential() → add(Credential) → flush → 回填 credential_id
-  → 单事务 commit → 返回 AccountRead（含 credential_id，不含明文）
+      └─ 有 credential → save_credential(): CredentialPayload(secret=…) → credentials.encode() → add(Credential) → flush → 回填 credential_id
+  → 单事务 commit → 返回 AccountRead（含 credential_id 与 summary，不含明文）
 ```
 
 **更新凭据**
 
-`AccountUpdate.credential` 有值时进入 `_save_credential()`：已有 `credential_id` 且记录存在则就地覆写密文，否则新建一条并回填。因此反复改凭据不会累积记录，`credential_id` 保持不变。
+`AccountUpdate.credential` 有值时进入 `save_credential()`：已有 `credential_id` 且记录存在则就地覆写密文，否则新建一条并回填。因此反复改凭据不会累积记录，`credential_id` 保持不变。写入时整体重建 payload，`captured_at` 刷新为本次时间。
+
+**读取凭据摘要**
+
+`to_read()` 单条、`to_read_list()` 批量（一次 `IN` 查询取出全部密文再映射）。两者都只产出 `CredentialSummary`；解密失败（`InvalidToken` 或结构不合法）时摘要为 `null`，界面按「未录入」展示，不阻断列表。
 
 **删除账号**
 
 先取账号，存在凭据则先 `db.delete(credential)`，再删账号，最后统一 commit。没有数据库级外键级联，清理顺序由 service 保证；绕过 service 直接删 `accounts` 行会留下孤儿密文。
+
+## 凭据结构
+
+密文里存的是 `CredentialPayload` 的 JSON，不再是裸字符串：
+
+| 字段 | 用途 |
+| --- | --- |
+| `kind` | `manual` / `cookie`，标识凭据从哪来 |
+| `secret` / `cookies` / `local_storage` | 凭据载荷；三者按来源取用，`has_secret` 由前两者是否有值决定 |
+| `platform_uid` / `user_agent` | 平台侧账号标识与浏览器指纹，部分平台的风控与接口校验依赖它们 |
+| `captured_at` / `expires_at` | 获取时间与过期时间，驱动界面的过期标记 |
+
+因为是整体 JSON 加密，新增字段不需要改表；`decode()` 遇到非 JSON 内容（升级前的裸字符串）按 `manual` 读回，旧数据无需迁移。
 
 ## 状态与关键约束
 
 | 状态／资源 | 权威维护位置 | 生命周期与约束 |
 | --- | --- | --- |
 | 账号记录 | `services/accounts.py` | 唯一写入方；`id` 由 service 生成 UUID，不由客户端指定 |
-| 凭据密文 | `services/accounts.py` 的 `_save_credential()` | 与账号同事务；一个账号最多一条，`credential_id` 为空表示尚未录入凭据 |
+| 凭据密文 | `services/accounts.py` 的 `save_credential()` | 与账号同事务；一个账号最多一条，`credential_id` 为空表示尚未录入凭据 |
+| 凭据编解码 | `services/credentials.py` | 唯一加解密入口；`core/security.py` 只提供 Fernet，不感知结构 |
+| 平台声明 | `adapters/base.py` 的 `PLATFORMS` | 只读定义；创建账号必须命中，界面选项 `PLATFORM_OPTIONS` 暂为前端常量，待登录功能落地后由接口下发 |
 | 启用开关的界面值 | `AccountsView.vue` 的 `onToggle()` | 先改本地再发请求，失败回滚到切换前的值并提示；请求期间同行开关置 loading 防重复 |
 | 表单内容 | `AccountFormDrawer.vue` 的 `form` | 打开时按模式回填，关闭后清空；提交失败不清空 |
 
 实现中的若干约定：
 
 - **凭据可为空**。允许先建账号后补凭据，读取侧永远不回显明文，编辑时输入框留空表示不修改。
+- **凭据来源只读**。摘要由后端注入，前端不能写 `kind`；来源有两种：编辑抽屉的手工录入写 `manual`，登录会话写 `cookie`。
 - **平台不可改**。`AccountUpdate` 没有 `platform` 字段，前端在编辑态禁用平台单选。要换平台只能删了重建。
 - **状态字段由后端默认**。新建账号 `status=ACTIVE`、`enabled=true`，前端不传；`status` 目前没有任何自动流转逻辑，只有手工更新接口能改。
 - **删除不可逆**。账号与凭据同时物理删除，没有软删与回收站，因此界面用初始焦点在取消侧的确认框，而不是撤销提示。
 
 ## 结构覆盖边界
 
-`/verify` 接口、额度与签到字段、账号分组均不存在于当前实现。设计文档中「账号有效性检测」属 Phase 3，需要平台 adapter 提供真实调用能力，不能由本地校验替代。
+`/verify` 接口、额度与签到字段、账号分组均不存在于当前实现。设计文档中「账号有效性检测」属 Phase 3，需要平台 adapter 提供真实调用能力，不能由本地校验替代。`adapters/base.py` 已声明各平台的登录方式与能力，登录入口由 [登录会话](auth.md) 消费。

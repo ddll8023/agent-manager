@@ -1,0 +1,76 @@
+# 登录会话
+
+模块标识：`auth`。返回 [项目结构](../项目结构文档.md)。
+
+## 职责与入口
+
+把「账号凭据从哪来」产品化：发起一次登录会话，由外部完成采集，后端只接收结果并写入凭据。不负责凭据加解密（见 [账号模块](accounts.md) 的 `services/credentials.py`），也不做有效性验证——`/verify` 仍未实现。
+
+采集动作分两种，都不由后端执行：
+
+| 通道 | 执行方 | 机制 |
+| --- | --- | --- |
+| `external` | Electron 主进程 | 开独立分区窗口加载平台登录页，轮询该分区的 Cookie，命中后回调后端 |
+| `cookie` | 用户 | 在已登录的浏览器里复制 Cookie 粘贴到弹窗 |
+
+入口：
+
+| 侧 | 入口 |
+| --- | --- |
+| HTTP | `POST /api/v1/logins/{start,submit,fail,poll,cancel}`，注册于 `backend/src/agent_manager/api/logins.py` |
+| 主进程 | `frontend/electron/login-window.ts` 注册 `login:open` / `login:close` 两个 IPC |
+| 界面 | 账号列表行「登录」→ `frontend/src/components/LoginDialog.vue` |
+
+## 关键实现与协作
+
+| 文件 | 职责 |
+| --- | --- |
+| `backend/.../services/logins.py` | 状态机、Cookie 解析、凭据写入；`fail()` 供外壳回报失败 |
+| `backend/.../models/login_session.py` | `login_sessions` 表：平台、账号、方式、状态、失败原因、过期时间 |
+| `backend/.../schemas/logins.py` | `LoginStart` / `LoginCookieSubmit` / `LoginFail` / `LoginRead` |
+| `backend/.../api/logins.py` | 五个路由，`session_id` 走查询参数 |
+| `frontend/electron/login-window.ts` | 分区窗口、Cookie 轮询与过滤、成功/失败回调、超时关闭 |
+| `frontend/electron/preload.ts` | 只暴露 `openLogin` / `closeLogin` |
+| `frontend/src/components/LoginDialog.vue` | 按平台声明渲染「打开登录窗口」或 Cookie 输入；轮询会话状态 |
+| `frontend/src/types/desktop.d.ts` | `window.desktop` 类型；浏览器态为 undefined |
+
+平台声明来自 `adapters/base.py`：WorkBuddy 为 `external + manual`，TRAE 为 `external + cookie + manual`。界面通过 `POST /accounts/platforms` 读取，不硬编码。
+
+## 状态机
+
+```text
+external
+start → awaiting_user ──主进程命中会话 Cookie──→ success
+                      ├─窗口被关闭──────────────→ failed（network）
+                      ├─超过 10 分钟─────────────→ expired
+                      └─用户取消 / 弹窗关闭──────→ expired（message=已取消）
+
+cookie
+start → awaiting_user ──提交 Cookie──→ success
+```
+
+`pending` 与 `verifying` 在枚举中保留但当前不会出现：没有后台异步采集，也没有有效性探测。
+
+## 状态与关键约束
+
+| 状态／资源 | 权威维护位置 | 生命周期与约束 |
+| --- | --- | --- |
+| 会话状态 | `services/logins.py` | 终态 `{success, failed, expired}` 不可再改；超时由 `get()` 兜底改写 |
+| 登录态分区 | Electron `persist:login-<accountId>` | 每账号一个，落在便携数据目录的 `electron/Partitions/` 下；关闭窗口不清理 |
+| 凭据 | 经 `AccountService.save_credential()` | 两种通道写入路径相同，`kind` 均为 `cookie` |
+| 平台域名映射 | `login-window.ts` 的 `PLATFORM_DOMAINS` | 决定提交哪些 Cookie；新增平台必须同步 |
+
+实现中的约定：
+
+- **只提交目标域 Cookie**。主进程按 `PLATFORM_DOMAINS` 过滤后再拼接 `Cookie` 头，避免把无关站点的凭据送进后端。
+- **会话 Cookie 判定靠名称特征**。`keycloak` / `session` / `sid` / `token` 任一命中即认为登录完成；平台换 Cookie 名会导致判定失效，需同步 `SESSION_HINTS`。
+- **窗口关闭要回报失败**。否则会话会停在 `awaiting_user` 直到 10 分钟超时，用户看到的是「一直在等待」。
+- **`success` 不等于可用**。没有有效性探测，`message` 固定写「尚未校验」。
+- **浏览器态不可用**。`window.desktop` 不存在时弹窗只提示，不尝试开窗口；这是开发调试时的正常状态。
+
+## 已知边界
+
+- 登录页若要求扫码、短信或滑块，由用户在窗口内人工完成，程序不代填。
+- 分区 Cookie 命中即成功，不做「登录后能否调通接口」的验证；误判的代价是凭据不可用，要等额度/签到接入后才能发现。
+- 同一账号已有登录窗口时，再次点击只会聚焦旧窗口，不会新建会话；旧会话超时后需重新发起。
+- 便携数据目录不可写时回退系统默认位置，此时登录分区也随之迁移，旧分区中的登录态不会跟随。

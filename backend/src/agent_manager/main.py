@@ -7,13 +7,17 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from .api.accounts import router as accounts_router
+from .api.logins import router as logins_router
 from .api.response import register_exception_handlers
 from .core.config import settings
 from .db.session import Base, engine
 from .models.account import Account  # noqa: F401  导入以注册到 Base.metadata
 from .models.credential import Credential  # noqa: F401  导入以注册到 Base.metadata
+from .models.login_session import LoginSession  # noqa: F401  导入以注册到 Base.metadata
 
 app = FastAPI()
 
@@ -28,6 +32,12 @@ app.add_middleware(
 )
 
 app.include_router(accounts_router, prefix="/api/v1/accounts", tags=["accounts"])
+app.include_router(logins_router, prefix="/api/v1/logins", tags=["logins"])
+
+# 前端产物由后端托管，Electron 主窗口直接加载同源地址，避免 file:// 下的
+# 相对路径与 CORS 问题。开发态不设置该变量，前端仍由 vite dev server 提供。
+dist_dir = Path(settings.FRONTEND_DIST) if settings.FRONTEND_DIST else None
+dist_ready = bool(dist_dir and (dist_dir / "index.html").is_file())
 
 
 @app.on_event("startup")
@@ -41,4 +51,19 @@ def create_tables() -> None:
 
 @app.get("/")
 def read_root():
+    if dist_ready and dist_dir is not None:
+        return FileResponse(dist_dir / "index.html")
     return {"message": "Hello World"}
+
+
+if dist_ready and dist_dir is not None:
+    if (dist_dir / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=dist_dir / "assets"), name="assets")
+
+    @app.get("/{path:path}")
+    def serve_spa(path: str):
+        """静态文件优先，其余路径回落到 index.html，交给前端路由处理。"""
+        target = dist_dir / path
+        if path and target.is_file():
+            return FileResponse(target)
+        return FileResponse(dist_dir / "index.html")

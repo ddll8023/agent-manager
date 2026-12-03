@@ -48,6 +48,15 @@
         />
       </el-form-item>
 
+      <p v-if="isEdit" class="credential-state">
+        <template v-if="accountSummary">
+          当前凭据：{{ credentialKindLabel }}，录入于
+          {{ formatCapturedAt(accountSummary.captured_at) }}
+          <span v-if="credentialExpired" class="is-expired">（已过期）</span>
+        </template>
+        <template v-else>尚未录入凭据</template>
+      </p>
+
       <el-form-item label="备注（选填）" prop="notes">
         <el-input v-model="form.notes" type="textarea" :rows="2" maxlength="200" placeholder="用途、归属等说明" />
       </el-form-item>
@@ -68,7 +77,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import { createAccount, updateAccount } from '../api/accounts';
-import { PLATFORM_OPTIONS, type Account } from '../types/account';
+import { PLATFORM_OPTIONS, CREDENTIAL_KIND_LABELS, isCredentialExpired, type Account } from '../types/account';
 
 const props = defineProps<{
   visible: boolean;
@@ -114,6 +123,21 @@ const hint = computed(() =>
     ? '平台不可修改；凭据不回显，留空表示保持不变。'
     : '凭据会加密保存在本地，也可以先创建账号、之后再补充。',
 );
+
+/** 已录入凭据的来源与时间，只在编辑态展示；不回显任何凭据内容。 */
+const accountSummary = computed(() => props.account?.credential_summary ?? null);
+
+const credentialKindLabel = computed(() =>
+  accountSummary.value ? CREDENTIAL_KIND_LABELS[accountSummary.value.kind] ?? '未知来源' : '',
+);
+
+const credentialExpired = computed(() =>
+  accountSummary.value ? isCredentialExpired(accountSummary.value) : false,
+);
+
+function formatCapturedAt(value: string): string {
+  return value.replace('T', ' ').slice(0, 16);
+}
 
 const innerVisible = computed({
   get: () => props.visible,
@@ -202,6 +226,15 @@ async function submit(): Promise<void> {
 }
 .drawer-form :deep(.el-form-item) {
   margin-bottom: var(--am-form-gap);
+}
+.credential-state {
+  margin: -4px 0 0;
+  color: var(--am-text-3);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.credential-state .is-expired {
+  color: var(--am-err);
 }
 .drawer-form :deep(.el-form-item__label) {
   padding-bottom: 4px;

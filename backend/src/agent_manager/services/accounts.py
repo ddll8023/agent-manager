@@ -2,24 +2,28 @@
 账号管理业务服务，处理账号数据的业务逻辑与数据库操作。
 
 凭据在此处完成加密与级联维护：账号创建/更新时写入 credentials 表，
-账号删除时同步删除对应凭据，不保留孤儿密文。
+账号删除时同步删除对应凭据，不保留孤儿密文。凭据内容是结构化 payload
+（见 services/credentials.py），读取侧只暴露摘要，不回传明文。
 """
 import uuid
 
+from cryptography.fernet import InvalidToken
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from ..core.security import encrypt_credential
+from ..adapters.base import get_platform
 from ..models.account import Account
 from ..models.credential import Credential
-from ..schemas.accounts import AccountCreate, AccountUpdate
+from ..schemas.accounts import AccountCreate, AccountRead, AccountUpdate
+from ..schemas.credential import CredentialPayload, CredentialSummary
+from . import credentials as credential_store
 
 
 class AccountService:
     @staticmethod
-    def _save_credential(db: Session, account: Account, plaintext: str) -> None:
+    def save_credential(db: Session, account: Account, payload: CredentialPayload) -> None:
         """写入或覆盖账号凭据密文；已有凭据就地更新，不产生多余记录。"""
-        encrypted = encrypt_credential(plaintext)
+        encrypted = credential_store.encode(payload)
         if account.credential_id:
             credential = db.get(Credential, account.credential_id)
             if credential:
@@ -31,14 +35,52 @@ class AccountService:
         account.credential_id = credential.id
 
     @staticmethod
+    def _summary(encrypted: str | None) -> CredentialSummary | None:
+        """摘要失败不阻断列表：密文损坏或密钥变更时返回 None，界面按未录入展示。"""
+        if not encrypted:
+            return None
+        try:
+            return credential_store.summarize(encrypted)
+        except (InvalidToken, ValueError):
+            return None
+
+    @staticmethod
+    def to_read(db: Session, account: Account) -> AccountRead:
+        """把 ORM 账号转成出参，并补上凭据摘要。"""
+        data = AccountRead.model_validate(account)
+        encrypted = None
+        if account.credential_id:
+            credential = db.get(Credential, account.credential_id)
+            encrypted = credential.encrypted_data if credential else None
+        data.credential_summary = AccountService._summary(encrypted)
+        return data
+
+    @staticmethod
+    def to_read_list(db: Session, accounts: list[Account]) -> list[AccountRead]:
+        """批量转换：一次取出全部凭据，避免逐条查询。"""
+        credential_ids = [account.credential_id for account in accounts if account.credential_id]
+        encrypted_by_id: dict[str, str] = {}
+        if credential_ids:
+            rows = db.query(Credential).filter(Credential.id.in_(credential_ids)).all()
+            encrypted_by_id = {row.id: row.encrypted_data for row in rows}
+
+        results = []
+        for account in accounts:
+            data = AccountRead.model_validate(account)
+            data.credential_summary = AccountService._summary(encrypted_by_id.get(account.credential_id or ""))
+            results.append(data)
+        return results
+
+    @staticmethod
     def create_account(db: Session, account_in: AccountCreate) -> Account:
+        get_platform(account_in.platform)
         db_account = Account(
             id=str(uuid.uuid4()),
             **account_in.model_dump(exclude={"credential"}),
         )
         db.add(db_account)
         if account_in.credential:
-            AccountService._save_credential(db, db_account, account_in.credential)
+            AccountService.save_credential(db, db_account, CredentialPayload(secret=account_in.credential))
         db.commit()
         db.refresh(db_account)
         return db_account
@@ -61,7 +103,7 @@ class AccountService:
         for key, value in update_data.items():
             setattr(account, key, value)
         if account_in.credential is not None:
-            AccountService._save_credential(db, account, account_in.credential)
+            AccountService.save_credential(db, account, CredentialPayload(secret=account_in.credential))
         db.commit()
         db.refresh(account)
         return account

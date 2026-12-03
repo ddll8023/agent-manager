@@ -18,6 +18,13 @@ data/
 *.log
 !docs/**/*.log
 
+# Electron / packaging
+frontend/electron-dist/
+frontend/release/
+.dev-data/
+backend/build/
+backend/dist/
+
 # Env & secrets
 .env
 .env.*
@@ -28,3 +35,6 @@ data/
 .idea/
 .DS_Store
 Thumbs.db
+
+# 本地工作记忆，仅本机使用
+.workbuddy/

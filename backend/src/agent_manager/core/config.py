@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     SECRET_KEY: str = ""
     # 密钥文件路径，首次使用时由 security 模块生成并写入
     SECRET_KEY_FILE: str = "./data/.secret_key"
+    # 前端构建产物目录；非空且存在时由后端托管，Electron 主窗口直接加载同源地址
+    FRONTEND_DIST: str = ""
 
 
 settings = Settings()

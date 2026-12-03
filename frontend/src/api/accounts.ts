@@ -1,13 +1,18 @@
 /**
- * 账号接口封装，只覆盖后端已实现的五个接口。
+ * 账号接口封装，覆盖后端已实现的接口。
  * 后端把 account_id 定义为查询参数，因此统一走 params 而非路径变量。
  */
 import { post } from './request';
-import type { Account, AccountCreatePayload, AccountUpdatePayload } from '../types/account';
+import type { Account, AccountCreatePayload, AccountUpdatePayload, PlatformInfo } from '../types/account';
 
 /** 获取全部账号。 */
 export function listAccounts(): Promise<Account[]> {
   return post<Account[]>('/accounts/list');
+}
+
+/** 获取平台清单与能力声明。 */
+export function getPlatforms(): Promise<PlatformInfo[]> {
+  return post<PlatformInfo[]>('/accounts/platforms');
 }
 
 /** 获取单个账号详情。 */

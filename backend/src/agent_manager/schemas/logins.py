@@ -1,0 +1,67 @@
+"""
+登录会话的入参与出参。
+
+出参只暴露会话状态，不含任何 Cookie 值；凭据落库后前端也拿不到。
+"""
+from datetime import datetime
+from enum import Enum
+from typing import Optional
+
+from pydantic import BaseModel
+
+from ..adapters.base import LoginMode
+
+
+class LoginStatus(str, Enum):
+    """会话状态。verifying 预留给「已拿到凭据、正在验证可用性」的阶段。"""
+
+    PENDING = "pending"
+    AWAITING_USER = "awaiting_user"
+    VERIFYING = "verifying"
+    SUCCESS = "success"
+    FAILED = "failed"
+    EXPIRED = "expired"
+
+
+class LoginFailure(str, Enum):
+    """失败原因分类；与「额度耗尽」「限流」区分，避免上层误判。"""
+
+    EXPIRED = "expired"
+    RISK_BLOCKED = "risk_blocked"
+    CREDENTIAL_INVALID = "credential_invalid"
+    NETWORK = "network"
+
+
+class LoginStart(BaseModel):
+    platform: str
+    account_id: str
+    mode: LoginMode = LoginMode.EXTERNAL
+
+
+class LoginCookieSubmit(BaseModel):
+    """手工提交的 Cookie，支持 `a=1; b=2` 与 JSON 两种写法。"""
+
+    session_id: str
+    cookie: str
+
+
+class LoginFail(BaseModel):
+    """外壳回报失败：登录窗口关闭、超时、或被平台拦截。"""
+
+    session_id: str
+    reason: LoginFailure = LoginFailure.NETWORK
+    message: str = ""
+
+
+class LoginRead(BaseModel):
+    id: str
+    platform: str
+    account_id: Optional[str] = None
+    mode: LoginMode
+    status: LoginStatus
+    failure_reason: Optional[LoginFailure] = None
+    message: Optional[str] = None
+    expires_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True

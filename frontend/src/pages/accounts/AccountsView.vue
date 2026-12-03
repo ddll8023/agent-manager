@@ -43,6 +43,7 @@
             <th>平台</th>
             <th>账号标识</th>
             <th>状态</th>
+            <th>凭据</th>
             <th>启用</th>
             <th>备注</th>
             <th>创建时间</th>
@@ -60,6 +61,11 @@
               </span>
             </td>
             <td>
+              <span class="am-tag" :class="`am-tag--${credentialTone(account)}`">
+                {{ credentialLabel(account) }}
+              </span>
+            </td>
+            <td>
               <el-switch
                 :model-value="account.enabled"
                 :loading="toggling.has(account.id)"
@@ -70,19 +76,21 @@
             <td class="is-mono">{{ formatTime(account.created_at) }}</td>
             <td>
               <div class="row-actions">
+                <button class="link" @click="openLogin(account)">登录</button>
                 <button class="link" @click="openEdit(account)">编辑</button>
                 <button class="link link--danger" @click="askDelete(account)">删除</button>
               </div>
             </td>
           </tr>
           <tr v-if="loading && !accounts.length">
-            <td colspan="8" class="empty-cell">加载中…</td>
+            <td colspan="9" class="empty-cell">加载中…</td>
           </tr>
         </tbody>
       </table>
     </section>
 
     <AccountFormDrawer v-model:visible="drawerVisible" :account="editing" @saved="load" />
+    <LoginDialog v-model:visible="loginVisible" :account="loginAccount" @saved="load" />
 
     <el-dialog
       v-model="confirmVisible"
@@ -108,8 +116,15 @@
 import { onMounted, reactive, ref, type ComponentPublicInstance } from 'vue';
 import { ElMessage } from 'element-plus';
 import AccountFormDrawer from '../../components/AccountFormDrawer.vue';
+import LoginDialog from '../../components/LoginDialog.vue';
 import { deleteAccount, listAccounts, updateAccount } from '../../api/accounts';
-import { PLATFORM_LABELS, getStatusMeta, type Account } from '../../types/account';
+import {
+  PLATFORM_LABELS,
+  getStatusMeta,
+  isCredentialExpired,
+  CREDENTIAL_KIND_LABELS,
+  type Account,
+} from '../../types/account';
 
 const accounts = ref<Account[]>([]);
 const loading = ref(false);
@@ -117,6 +132,9 @@ const error = ref('');
 
 const drawerVisible = ref(false);
 const editing = ref<Account | null>(null);
+
+const loginVisible = ref(false);
+const loginAccount = ref<Account | null>(null);
 
 const confirmVisible = ref(false);
 const pendingDelete = ref<Account | null>(null);
@@ -149,6 +167,11 @@ function openCreate(): void {
 function openEdit(account: Account): void {
   editing.value = account;
   drawerVisible.value = true;
+}
+
+function openLogin(account: Account): void {
+  loginAccount.value = account;
+  loginVisible.value = true;
 }
 
 function askDelete(account: Account): void {
@@ -198,6 +221,28 @@ async function confirmDelete(): Promise<void> {
 
 function platformLabel(platform: string): string {
   return PLATFORM_LABELS[platform] ?? platform;
+}
+
+/** 凭据来源文案；未录入与已过期都显式写出，避免把缺失状态读成可用。 */
+function credentialLabel(account: Account): string {
+  const summary = account.credential_summary;
+  if (!summary) {
+    return '未录入';
+  }
+  const label = CREDENTIAL_KIND_LABELS[summary.kind];
+  return isCredentialExpired(summary) ? `${label} · 已过期` : label;
+}
+
+/** 有凭据且未过期用成功色，过期用错误色，未录入用弱化色。 */
+function credentialTone(account: Account): string {
+  const summary = account.credential_summary;
+  if (!summary) {
+    return 'mute';
+  }
+  if (isCredentialExpired(summary)) {
+    return 'err';
+  }
+  return summary.has_secret ? 'ok' : 'mute';
 }
 
 /** 账号标识脱敏，与首页保持一致规则。 */

@@ -81,13 +81,23 @@
 
 密钥按需解析：`get_fernet()` 首次调用时才读密钥，因此模块导入不会因为密钥缺失而崩。这也意味着只要没有一次加密或解密发生，密钥文件就不会被创建。
 
-两个容易踩的边界：配置里的相对路径按**进程工作目录**解析，所以后端必须从 `backend/` 启动，否则数据库与密钥会落到别处；密钥与数据库必须一起备份，单独拷 `.db` 后换机无法解密已有凭据。
+密文内容是结构化 JSON，编解码统一在 `services/credentials.py`；`core/security.py` 只提供 Fernet 原语，不感知凭据结构。升级前写入的裸字符串在解码时按 manual 凭据读回，无需迁移数据。
+
+两个容易踩的边界：配置里的相对路径按**进程工作目录**解析，因此独立启动后端时必须从 `backend/` 运行；Electron 启动时会注入 `DATABASE_URL`、`SECRET_KEY_FILE`、`FRONTEND_DIST` 的绝对路径，打包态不依赖工作目录。密钥与数据库必须一起备份，单独拷 `.db` 后换机无法解密已有凭据。
 
 ## 启动与工作目录
 
-| 侧 | 命令 | 依赖的隐含约定 |
-| --- | --- | --- |
-| 后端 | `cd backend && PYTHONPATH=src uv run uvicorn agent_manager.main:app --port 8307` | `pyproject.toml` 未声明构建后端，src 布局不装包，必须给 `PYTHONPATH`；`data/` 相对 `backend/` 生成 |
-| 前端 | `cd frontend && npm run dev` | `vite.config.ts` 固定 `host: 127.0.0.1`、端口 5173，代理 `/api` → `http://localhost:8307`（不剥离前缀） |
+日常开发只需一个入口：`scripts/start-dev.command`（macOS，可双击）或 `scripts/start-dev.cmd`（Windows）。两者都做工具与依赖检查、5173 端口占用检查，先起 Vite、就绪后编译主进程并启动 Electron；后端由 Electron 主进程 spawn 并回收。
 
-两端端口是隐式契约：改后端端口必须同步 `vite.config.ts` 的 `target`，否则前端请求会打到空端口。仓库没有启动脚本或环境变量文件，这些约定只存在于上述配置与本页。
+| 侧 | 谁启动 | 依赖的隐含约定 |
+| --- | --- | --- |
+| Electron 主进程 | `scripts/start-dev.*` | 开发态加载 `http://127.0.0.1:5173`，打包态加载后端托管地址 |
+| 后端 | `frontend/electron/backend.ts` | 开发态用 `backend/.venv/bin/python -m uvicorn`，`PYTHONPATH=backend/src`；数据目录经环境变量注入，不依赖工作目录 |
+| 前端 dev server | `scripts/start-dev.*` | `vite.config.ts` 固定 `host: 127.0.0.1`、端口 5173，代理 `/api` → `http://localhost:8307`（不剥离前缀） |
+| 独立调试后端 | `cd backend && PYTHONPATH=src uv run uvicorn agent_manager.main:app --port 8307` | `pyproject.toml` 未声明构建后端，src 布局不装包；不传数据目录环境变量时按 cwd 落到 `backend/data/` |
+
+8307 这个端口出现在三处：`electron/backend.ts`、`vite.config.ts` 的 `target`、PyInstaller 入口 `run_server.py` 的默认值。改一处必须同步其余两处，否则前端请求会打到空端口。
+
+出包走 `scripts/package-mac.command`：构建前端与主进程 → PyInstaller onedir → `scripts/package-portable.mjs` 出 zip。仓库没有环境变量文件，其余约定只存在于上述脚本与配置中。
+
+一个容易误判的启动问题：某些宿主（Electron 内嵌终端、部分 IDE 集成终端）会注入 `ELECTRON_RUN_AS_NODE=1`，此时 `electron .` 以纯 Node 模式运行，主进程拿不到 `app` 对象，报 `Cannot read properties of undefined (reading 'isPackaged')`。启动脚本已在拉起 Electron 前 `unset` 该变量。

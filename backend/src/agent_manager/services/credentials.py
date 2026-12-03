@@ -1,0 +1,39 @@
+"""
+凭据编解码：账号凭据进出的唯一加解密入口。
+
+`credentials.encrypted_data` 里存的是 `CredentialPayload` 的 JSON 密文。
+升级前写入的是裸字符串，`decode()` 会把它当作 manual 凭据读回，因此
+历史数据不需要迁移即可继续使用。
+
+读取路径只产出 `CredentialSummary`，调用方拿不到 secret 与 cookie 值。
+"""
+from pydantic import ValidationError
+
+from ..core.security import decrypt_credential, encrypt_credential
+from ..schemas.credential import CredentialKind, CredentialPayload, CredentialSummary
+
+
+def encode(payload: CredentialPayload) -> str:
+    """序列化并加密；不校验内容，空凭据由调用方决定是否写入。"""
+    return encrypt_credential(payload.model_dump_json())
+
+
+def decode(encrypted: str) -> CredentialPayload:
+    """解密并解析。非 JSON 的历史数据回退为 manual，避免升级后旧凭据不可读。"""
+    plaintext = decrypt_credential(encrypted)
+    try:
+        return CredentialPayload.model_validate_json(plaintext)
+    except ValidationError:
+        # 升级前存的是裸字符串，JSON 解析与字段校验都会以 ValidationError 结束
+        return CredentialPayload(kind=CredentialKind.MANUAL, secret=plaintext)
+
+
+def summarize(encrypted: str) -> CredentialSummary:
+    """只取元信息。密文损坏或密钥不匹配时抛异常，由调用方决定降级方式。"""
+    payload = decode(encrypted)
+    return CredentialSummary(
+        kind=payload.kind,
+        captured_at=payload.captured_at,
+        expires_at=payload.expires_at,
+        has_secret=bool(payload.secret or payload.cookies),
+    )

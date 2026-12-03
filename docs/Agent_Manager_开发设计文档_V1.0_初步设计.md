@@ -468,6 +468,7 @@ V1.0 · 初步设计文档
   **模块**      **技术**       **用途**
   ------------- -------------- --------------------
   前端          Vue 3          Web 页面
+  桌面外壳      Electron       窗口、登录态隔离与后端进程生命周期
   开发语言      TypeScript     前端开发
   构建工具      Vite           前端构建
   UI 组件       Element Plus   界面组件
@@ -484,6 +485,8 @@ V1.0 · 初步设计文档
 ## 4.2 系统架构
 
 初步架构：
+
+Electron 主进程位于页面之上：它启动并守护后端、承载主窗口与登录窗口；登录窗口按账号使用独立分区保存平台登录态，Cookie 由主进程读取后回调后端，因此不需要浏览器自动化，也不依赖平台开放 OAuth。下图为后端内部结构，不重复描述外壳层。
 
 `Browser`
 
@@ -909,6 +912,18 @@ MVP 默认只监听：
 
 `│   │   └── stores/`
 
+`│   ├── electron/`
+
+`│   │   ├── main.ts`
+
+`│   │   ├── backend.ts`
+
+`│   │   ├── app-data.ts`
+
+`│   │   ├── login-window.ts`
+
+`│   │   └── preload.ts`
+
 `│   └── package.json`
 
 `│`
@@ -918,6 +933,10 @@ MVP 默认只监听：
 `│`
 
 `│   ├── pyproject.toml`
+
+`│   ├── run_server.py`
+
+`│   ├── agent_manager_backend.spec`
 
 `│   ├── src/agent_manager/`
 
@@ -955,17 +974,23 @@ MVP 默认只监听：
 
 `│   │   └── adapters/`
 
-`│   │       ├── base.py`
-
-`│   │       ├── workbuddy/`
-
-`│   │       └── trae/`
+`│   │       └── base.py`
 
 `│   └── data/`
 
 `│       └── agent_manager.db`
 
 `│`
+
+`├── scripts/`
+
+`│   ├── start-dev.command`
+
+`│   ├── start-dev.cmd`
+
+`│   ├── package-mac.command`
+
+`│   └── package-portable.mjs`
 
 `├── docs/`
 

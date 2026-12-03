@@ -1,0 +1,307 @@
+<!--
+  账号登录弹窗。
+  桌面态调主进程打开独立分区窗口登录平台，Cookie 由主进程读取后回传后端；
+  浏览器态没有该能力，提示改用桌面应用。
+-->
+<template>
+  <el-dialog
+    v-model="innerVisible"
+    title="登录账号"
+    width="420px"
+    :close-on-click-modal="false"
+  >
+    <p class="login-hint">{{ hint }}</p>
+
+    <div v-if="failed" class="login-result login-result--err">
+      <p class="login-title">{{ failureLabel }}</p>
+      <p class="login-desc">{{ session?.message || '请稍后重试' }}</p>
+      <button v-if="desktopReady" class="am-btn" @click="begin">重试</button>
+    </div>
+
+    <div v-else-if="succeeded" class="login-result">
+      <p class="login-title">凭据已保存</p>
+      <p class="login-desc">当前未做有效性校验，额度与签到接入时再验证。</p>
+    </div>
+
+    <div v-else-if="isExternal" class="external-area">
+      <p class="login-desc">
+        点击下方按钮打开登录窗口，在其中完成登录；成功后窗口自动关闭并保存凭据。
+      </p>
+      <button
+        v-if="desktopReady"
+        class="am-btn am-btn--primary"
+        :disabled="starting || waiting"
+        @click="begin"
+      >
+        {{ waiting ? '等待登录完成…' : starting ? '正在打开…' : '打开登录窗口' }}
+      </button>
+      <p v-else class="login-desc login-desc--warn">
+        当前在浏览器中打开，登录窗口只在桌面应用中可用。
+      </p>
+    </div>
+
+    <div v-else class="cookie-area">
+      <el-input
+        v-model="cookieText"
+        type="textarea"
+        :rows="5"
+        placeholder="粘贴浏览器中的 Cookie，如 sessionid=xxx; uid=yyy"
+      />
+      <p class="login-desc">在已登录的浏览器里打开开发者工具 → 应用 → Cookie，复制名称与值。</p>
+    </div>
+
+    <template #footer>
+      <div class="login-actions">
+        <el-button @click="innerVisible = false">{{ succeeded ? '完成' : '取消' }}</el-button>
+        <el-button
+          v-if="!isExternal && !succeeded && !failed"
+          type="primary"
+          :loading="submitting"
+          @click="submit"
+        >
+          保存凭据
+        </el-button>
+      </div>
+    </template>
+  </el-dialog>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { ElMessage } from 'element-plus';
+import { getPlatforms } from '../api/accounts';
+import { cancelLogin, pollLogin, startLogin, submitCookie } from '../api/logins';
+import type { Account, PlatformInfo } from '../types/account';
+import { LOGIN_FAILURE_LABELS, LOGIN_TERMINAL_STATUSES, type LoginSession } from '../types/login';
+
+const props = defineProps<{
+  visible: boolean;
+  /** 当前要登录的账号，由列表页传入。 */
+  account: Account | null;
+}>();
+
+const emit = defineEmits<{
+  'update:visible': [value: boolean];
+  saved: [];
+}>();
+
+const session = ref<LoginSession | null>(null);
+const cookieText = ref('');
+const starting = ref(false);
+const submitting = ref(false);
+/** 当前平台的声明，决定用外部窗口还是粘贴 Cookie。 */
+const platformSpec = ref<PlatformInfo | null>(null);
+
+let timer: number | undefined;
+
+const desktopReady = typeof window !== 'undefined' && Boolean(window.desktop);
+
+const innerVisible = computed({
+  get: () => props.visible,
+  set: (value: boolean) => emit('update:visible', value),
+});
+
+/** 平台声明 external 时走桌面登录窗口；其余退回 Cookie 粘贴。 */
+const isExternal = computed(() => Boolean(platformSpec.value?.login_modes.includes('external')));
+const waiting = computed(
+  () => session.value?.status === 'awaiting_user' || session.value?.status === 'pending',
+);
+const succeeded = computed(() => session.value?.status === 'success');
+const failed = computed(
+  () => session.value?.status === 'failed' || session.value?.status === 'expired',
+);
+const failureLabel = computed(() => {
+  const reason = session.value?.failure_reason;
+  return reason ? LOGIN_FAILURE_LABELS[reason] : '登录未完成';
+});
+const hint = computed(() =>
+  props.account ? `${props.account.platform} · ${props.account.name}` : '',
+);
+
+watch(
+  () => props.visible,
+  async (visible) => {
+    if (visible) {
+      await open();
+    } else {
+      await close();
+    }
+  },
+);
+
+async function open(): Promise<void> {
+  session.value = null;
+  cookieText.value = '';
+  await loadSpec();
+}
+
+/** 关闭时取消会话并让主进程关掉登录窗口。 */
+async function close(): Promise<void> {
+  stopPolling();
+  const current = session.value;
+  if (!current) {
+    return;
+  }
+  if (!LOGIN_TERMINAL_STATUSES.includes(current.status)) {
+    try {
+      await cancelLogin(current.id);
+    } catch {
+      // 取消失败不影响关闭
+    }
+  }
+  if (props.account) {
+    await window.desktop?.closeLogin(props.account.id);
+  }
+}
+
+async function loadSpec(): Promise<void> {
+  platformSpec.value = null;
+  if (!props.account) {
+    return;
+  }
+  try {
+    const platforms = await getPlatforms();
+    platformSpec.value = platforms.find((item) => item.key === props.account?.platform) ?? null;
+  } catch {
+    // 声明不可用时退回 Cookie 粘贴
+  }
+}
+
+async function begin(): Promise<void> {
+  if (!props.account || !platformSpec.value?.login_url) {
+    ElMessage.warning('缺少平台登录地址');
+    return;
+  }
+  if (!window.desktop) {
+    ElMessage.warning('登录窗口只在桌面应用中可用');
+    return;
+  }
+
+  starting.value = true;
+  try {
+    const created = await startLogin({
+      platform: props.account.platform,
+      account_id: props.account.id,
+      mode: 'external',
+    });
+    session.value = created;
+    const result = await window.desktop.openLogin({
+      accountId: props.account.id,
+      sessionId: created.id,
+      platform: props.account.platform,
+      loginUrl: platformSpec.value.login_url,
+    });
+    if (!result.ok) {
+      ElMessage.error(result.message ?? '登录窗口打开失败');
+      return;
+    }
+    startPolling();
+  } catch (error) {
+    ElMessage.error(`发起登录失败：${(error as Error).message}`);
+  } finally {
+    starting.value = false;
+  }
+}
+
+function startPolling(): void {
+  stopPolling();
+  timer = window.setInterval(tick, 2000);
+}
+
+async function tick(): Promise<void> {
+  const id = session.value?.id;
+  if (!id) {
+    return;
+  }
+  try {
+    const next = await pollLogin(id);
+    session.value = next;
+    if (LOGIN_TERMINAL_STATUSES.includes(next.status)) {
+      stopPolling();
+      if (next.status === 'success') {
+        ElMessage.success('登录成功，凭据已保存');
+        emit('saved');
+      }
+    }
+  } catch {
+    stopPolling();
+  }
+}
+
+function stopPolling(): void {
+  if (timer !== undefined) {
+    window.clearInterval(timer);
+    timer = undefined;
+  }
+}
+
+async function submit(): Promise<void> {
+  if (!props.account) {
+    return;
+  }
+  const cookie = cookieText.value.trim();
+  if (!cookie) {
+    ElMessage.warning('请先粘贴 Cookie');
+    return;
+  }
+  submitting.value = true;
+  try {
+    const started = await startLogin({
+      platform: props.account.platform,
+      account_id: props.account.id,
+      mode: 'cookie',
+    });
+    session.value = await submitCookie(started.id, cookie);
+    ElMessage.success('凭据已保存');
+    emit('saved');
+  } catch (error) {
+    ElMessage.error(`保存失败：${(error as Error).message}`);
+  } finally {
+    submitting.value = false;
+  }
+}
+</script>
+
+<style scoped>
+.login-hint {
+  margin: 0 0 12px;
+  color: var(--am-text-3);
+  font-size: 11.5px;
+}
+.login-desc {
+  margin: 8px 0 0;
+  color: var(--am-text-3);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+.login-desc--warn {
+  color: var(--am-err);
+}
+.login-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.login-result {
+  padding: 14px 16px;
+  border: 1px solid var(--am-border);
+  border-radius: var(--am-radius-sm);
+  background: var(--am-panel-2);
+}
+.login-result--err {
+  border-color: var(--am-err-soft);
+  background: var(--am-err-soft);
+  color: var(--am-err);
+}
+.external-area {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.login-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+</style>
