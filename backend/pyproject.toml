@@ -1,0 +1,10 @@
+[project]
+name = "agent-manager"
+version = "0.1.0"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "sqlalchemy",
+    "pydantic-settings",
+    "cryptography",
+]
