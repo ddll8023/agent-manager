@@ -1,0 +1,216 @@
+<!--
+  账号新增/编辑抽屉。
+  选择抽屉而非居中弹窗：编辑时需要对照左侧列表，不打断上下文；
+  平台只有两个选项，用单选组平铺，不做下拉。
+-->
+<template>
+  <el-drawer
+    v-model="innerVisible"
+    :title="isEdit ? '编辑账号' : '新增账号'"
+    size="440px"
+    :close-on-click-modal="false"
+    destroy-on-close
+    @closed="resetForm"
+  >
+    <p class="drawer-hint">{{ hint }}</p>
+
+    <el-form
+      ref="formRef"
+      :model="form"
+      :rules="rules"
+      label-position="top"
+      class="drawer-form"
+      @submit.prevent
+    >
+      <el-form-item label="平台" prop="platform">
+        <el-radio-group v-model="form.platform" :disabled="isEdit">
+          <el-radio-button v-for="option in PLATFORM_OPTIONS" :key="option.value" :value="option.value">
+            {{ option.label }}
+          </el-radio-button>
+        </el-radio-group>
+      </el-form-item>
+
+      <el-form-item label="账号名称" prop="name">
+        <el-input v-model="form.name" maxlength="50" placeholder="便于识别的自定义名称" />
+      </el-form-item>
+
+      <el-form-item label="账号标识" prop="account_identifier">
+        <el-input v-model="form.account_identifier" maxlength="100" placeholder="邮箱或平台账号 ID" />
+      </el-form-item>
+
+      <el-form-item :label="isEdit ? '登录凭据' : '登录凭据（选填）'" prop="credential">
+        <el-input
+          v-model="form.credential"
+          type="password"
+          show-password
+          autocomplete="new-password"
+          :placeholder="isEdit ? '留空则不修改现有凭据' : '可稍后在编辑中补充'"
+        />
+      </el-form-item>
+
+      <el-form-item label="备注（选填）" prop="notes">
+        <el-input v-model="form.notes" type="textarea" :rows="2" maxlength="200" placeholder="用途、归属等说明" />
+      </el-form-item>
+    </el-form>
+
+    <template #footer>
+      <div class="drawer-actions">
+        <el-button @click="innerVisible = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="submit">
+          {{ isEdit ? '保存' : '创建' }}
+        </el-button>
+      </div>
+    </template>
+  </el-drawer>
+</template>
+
+<script setup lang="ts">
+import { computed, reactive, ref, watch } from 'vue';
+import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
+import { createAccount, updateAccount } from '../api/accounts';
+import { PLATFORM_OPTIONS, type Account } from '../types/account';
+
+const props = defineProps<{
+  visible: boolean;
+  /** 传入账号表示编辑，为 null 表示新增。 */
+  account: Account | null;
+}>();
+
+const emit = defineEmits<{
+  'update:visible': [value: boolean];
+  saved: [];
+}>();
+
+const formRef = ref<FormInstance>();
+const saving = ref(false);
+const isEdit = computed(() => props.account !== null);
+
+const form = reactive({
+  platform: PLATFORM_OPTIONS[0].value,
+  name: '',
+  account_identifier: '',
+  notes: '',
+  credential: '',
+});
+
+/**
+ * 校验时机遵循「失焦首错、修复即清」：trigger 用 blur，
+ * 进入报错态后 el-form 会在输入时实时复核并清错。
+ */
+const rules: FormRules = {
+  platform: [{ required: true, message: '请选择平台', trigger: 'change' }],
+  name: [
+    { required: true, message: '请填写账号名称', trigger: 'blur' },
+    { max: 50, message: '不超过 50 个字符', trigger: 'blur' },
+  ],
+  account_identifier: [
+    { required: true, message: '请填写账号标识', trigger: 'blur' },
+    { max: 100, message: '不超过 100 个字符', trigger: 'blur' },
+  ],
+};
+
+const hint = computed(() =>
+  isEdit.value
+    ? '平台不可修改；凭据不回显，留空表示保持不变。'
+    : '凭据会加密保存在本地，也可以先创建账号、之后再补充。',
+);
+
+const innerVisible = computed({
+  get: () => props.visible,
+  set: (value: boolean) => emit('update:visible', value),
+});
+
+watch(
+  () => props.visible,
+  (visible) => {
+    if (visible) {
+      fillForm();
+    }
+  },
+);
+
+/** 按模式回填表单：编辑带入当前值，新增回到默认。 */
+function fillForm(): void {
+  const account = props.account;
+  form.platform = account?.platform ?? PLATFORM_OPTIONS[0].value;
+  form.name = account?.name ?? '';
+  form.account_identifier = account?.account_identifier ?? '';
+  form.notes = account?.notes ?? '';
+  form.credential = '';
+  formRef.value?.clearValidate();
+}
+
+/** 关闭后清空，避免下次打开闪现上一次内容。 */
+function resetForm(): void {
+  form.name = '';
+  form.account_identifier = '';
+  form.notes = '';
+  form.credential = '';
+}
+
+/** 提交：校验失败不关窗、不清空，仅提示首个错误字段。 */
+async function submit(): Promise<void> {
+  const valid = await formRef.value?.validate().catch(() => false);
+  if (!valid) {
+    return;
+  }
+
+  const name = form.name.trim();
+  const identifier = form.account_identifier.trim();
+  const notes = form.notes.trim() || null;
+  const credential = form.credential ? form.credential : undefined;
+
+  saving.value = true;
+  try {
+    if (props.account) {
+      await updateAccount(props.account.id, {
+        name,
+        account_identifier: identifier,
+        notes,
+        ...(credential ? { credential } : {}),
+      });
+      ElMessage.success('账号已更新');
+    } else {
+      await createAccount({
+        platform: form.platform,
+        name,
+        account_identifier: identifier,
+        notes,
+        ...(credential ? { credential } : {}),
+      });
+      ElMessage.success('账号已创建');
+    }
+    innerVisible.value = false;
+    emit('saved');
+  } catch (error) {
+    ElMessage.error(`保存失败：${(error as Error).message}`);
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<style scoped>
+.drawer-hint {
+  margin: 0 0 16px;
+  padding: 8px 11px;
+  border: 1px dashed var(--am-border-strong);
+  border-radius: var(--am-radius-sm);
+  color: var(--am-text-3);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.drawer-form :deep(.el-form-item) {
+  margin-bottom: var(--am-form-gap);
+}
+.drawer-form :deep(.el-form-item__label) {
+  padding-bottom: 4px;
+  color: var(--am-text-2);
+  font-size: 12px;
+}
+.drawer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+</style>

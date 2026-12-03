@@ -1,0 +1,226 @@
+/*
+ * 全局设计令牌与基础原子样式。
+ * 颜色、圆角、阴影、过渡只在 :root 定义一次，组件通过 var() 引用；
+ * 当前只定义浅色取值。
+ */
+:root {
+  --am-bg: #f4f5f7;
+  --am-panel: #ffffff;
+  --am-panel-2: #fafbfc;
+  --am-sidebar: #ffffff;
+
+  --am-border: #e3e5ea;
+  --am-border-strong: #d3d7de;
+
+  --am-text: #1b1e23;
+  --am-text-2: #59616d;
+  --am-text-3: #8b939f;
+
+  --am-brand: #2f6bff;
+  --am-brand-soft: rgba(47, 107, 255, 0.09);
+  --am-ok: #0f9d58;
+  --am-ok-soft: rgba(15, 157, 88, 0.1);
+  --am-warn: #c26a00;
+  --am-warn-soft: rgba(194, 106, 0, 0.1);
+  --am-err: #d92d20;
+  --am-err-soft: rgba(217, 45, 32, 0.1);
+
+  --am-radius: 10px;
+  --am-radius-sm: 7px;
+  --am-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.06);
+  --am-sidebar-w: 236px;
+  --am-t: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  --am-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", sans-serif;
+  --am-font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --am-form-gap: 14px;
+
+  /* Element Plus 主色、危险与成功语义对齐本项目取值 */
+  --el-color-primary: #2f6bff;
+  --el-border-radius-base: 7px;
+  --el-color-danger: #d92d20;
+  --el-color-danger-light-3: #e46c63;
+  --el-color-danger-light-5: #ec968f;
+  --el-color-danger-light-9: #fbeae8;
+  --el-color-success: #0f9d58;
+  --el-color-success-light-3: #57ba88;
+  --el-color-success-light-5: #87ceaa;
+  --el-color-success-light-9: #e7f5ee;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--am-bg);
+  color: var(--am-text);
+  font-family: var(--am-font);
+  font-size: 13.5px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: #d6dae1;
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #c2c8d1;
+  background-clip: content-box;
+}
+
+/* ---- 原子样式：卡片、面板、标签、按钮、表格 ---- */
+.am-card {
+  background: var(--am-panel);
+  border: 1px solid var(--am-border);
+  border-radius: var(--am-radius);
+  box-shadow: var(--am-shadow);
+}
+
+.am-tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.6;
+  letter-spacing: 0.1px;
+  white-space: nowrap;
+}
+.am-tag--ok {
+  background: var(--am-ok-soft);
+  color: var(--am-ok);
+}
+.am-tag--warn {
+  background: var(--am-warn-soft);
+  color: var(--am-warn);
+}
+.am-tag--err {
+  background: var(--am-err-soft);
+  color: var(--am-err);
+}
+.am-tag--mute {
+  background: var(--am-panel-2);
+  border: 1px solid var(--am-border);
+  color: var(--am-text-3);
+}
+.am-tag--brand {
+  background: var(--am-brand-soft);
+  color: var(--am-brand);
+}
+
+.am-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--am-border-strong);
+  border-radius: var(--am-radius-sm);
+  background: var(--am-panel);
+  color: var(--am-text-2);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background var(--am-t), border-color var(--am-t), color var(--am-t);
+}
+.am-btn:hover:not(:disabled) {
+  background: var(--am-panel-2);
+  color: var(--am-text);
+}
+.am-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.am-btn--primary {
+  border-color: var(--am-brand);
+  background: var(--am-brand);
+  color: #fff;
+}
+.am-btn--primary:hover:not(:disabled) {
+  border-color: var(--am-brand);
+  background: var(--am-brand);
+  color: #fff;
+  filter: brightness(1.06);
+}
+.am-btn svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.am-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.am-table th {
+  padding: 8px 14px;
+  background: var(--am-panel-2);
+  border-bottom: 1px solid var(--am-border);
+  color: var(--am-text-3);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.3px;
+  text-align: left;
+  white-space: nowrap;
+}
+.am-table td {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--am-border);
+  color: var(--am-text-2);
+  white-space: nowrap;
+}
+.am-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.am-table tbody tr {
+  transition: background var(--am-t);
+}
+.am-table tbody tr:hover {
+  background: var(--am-panel-2);
+}
+.am-table .is-strong {
+  color: var(--am-text);
+  font-weight: 500;
+}
+.am-table .is-num {
+  color: var(--am-text);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+.am-table .is-mono {
+  font-family: var(--am-font-mono);
+  font-size: 11.5px;
+  color: var(--am-text-3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
