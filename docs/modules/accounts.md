@@ -82,7 +82,7 @@ AccountFormDrawer 新增态只显示平台
 
 | 字段 | 用途 |
 | --- | --- |
-| `kind` | `oauth` / `cookie` / `manual`，标识凭据从哪来；`oauth` 为当前写入形态 |
+| `kind` | `oauth` / `token` / `cookie` / `manual`，标识凭据从哪来；当前写入形态为 `oauth`（WorkBuddy）与 `token`（TRAE） |
 | `secret` / `cookies` / `oauth` / `local_storage` | 凭据载荷，按来源取用；`has_secret` 由 `secret`、`cookies`、`oauth` 是否有值决定 |
 | `platform_uid` / `user_agent` | 平台侧账号标识与浏览器指纹，部分平台的风控与接口校验依赖它们 |
 | `captured_at` / `expires_at` | 获取时间与过期时间，驱动界面的过期标记 |
@@ -103,7 +103,7 @@ AccountFormDrawer 新增态只显示平台
 实现中的若干约定：
 
 - **账号表单不接收凭据**。`AccountCreate` / `AccountUpdate` 都没有 `credential` 字段，新建成功后界面直接打开登录弹窗；更换凭据只能重新登录。
-- **凭据来源只读**。摘要由后端注入，前端不能写 `kind`；当前唯一写入方是登录会话（`cookie`），历史数据里的 `manual` 只读展示，不再产生。
+- **凭据来源只读**。摘要由后端注入，前端不能写 `kind`；唯一写入方是登录会话，按通道产出 `oauth` 或 `token`（未取到令牌时 `cookie`），历史数据里的 `manual` 只读展示，不再产生。
 - **标识不可手填**。`account_identifier` 只由登录识别写入，编辑抽屉里是只读展示；`name` 可留空并自动生成，编辑态可改。
 - **平台不可改**。`AccountUpdate` 没有 `platform` 字段，前端在编辑态禁用平台单选。要换平台只能删了重建。
 - **状态字段由后端默认**。新建账号 `status=ACTIVE`、`enabled=true`，前端不传；`status` 目前没有任何自动流转逻辑，只有手工更新接口能改。

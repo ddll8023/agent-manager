@@ -2,7 +2,11 @@
 凭据结构与摘要。
 
 凭据明文只出现在写入路径：由登录会话写入，账号接口不接收凭据。
-当前形态为 `oauth` 令牌，`manual` / `cookie` 只用于读回历史数据。
+
+两种写入形态：`oauth`（WorkBuddy 插件授权换到的令牌）与 `token`（TRAE 窗口里取到的
+访问令牌，同时保留会话 Cookie——TRAE 的接口用 Cookie 即可鉴权，令牌只是兜底）。
+`cookie` 用于窗口登录未取到令牌的情形，`manual` 只用于读回历史数据。
+
 读取侧只暴露 `CredentialSummary`，不含 secret、cookie 值与令牌。
 
 存储形态为整个模型的 JSON 密文，因此新增字段不需要改表结构；旧数据

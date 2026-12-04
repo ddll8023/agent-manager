@@ -9,8 +9,12 @@
 `verified_capabilities` 是「本机实测通过什么」，只能由真实调用成功来填。
 两者必须分开：把声明当实现用，界面就会渲染出必然失败的按钮。
 
-`login_modes` 已被 `/accounts/platforms` 与登录弹窗消费；额度与签到的
-能力目前只有声明、没有实现，`verified_capabilities` 为空即表示两者均未验证。
+`login_modes` 已被 `/accounts/platforms` 与登录弹窗消费。能力现状：WorkBuddy 的
+login / quota / checkin 与 TRAE 的 quota / checkin 均已实测通过。
+
+本模块同时承载平台调用的共用模型（`PlatformAuth`、`QuotaSummary`、
+`CheckinStatus`、`CheckinResult`、`Profile`）与数值解析工具：适配器把各自响应
+归一化到这里定义的结构，服务层因此不按平台名分支。
 """
 from dataclasses import dataclass, field
 from enum import Enum

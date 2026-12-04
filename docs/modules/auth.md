@@ -41,12 +41,18 @@
 
 账号标识按 `nickname → phoneNumber → uid` 回填；手机号另外打码存进 `accounts.phone_hint`（如 `153****8976`），昵称是随机串时靠它分辨账号。令牌以 `kind=oauth` 的 `OAuthTokens` 加密落库，额度与签到后续复用同一 access。
 
+TRAE 走窗口通道时存 `kind=token`，结构同样是 `OAuthTokens`，区别只是令牌来自页面存储而非授权交换，且同时保留会话 Cookie。
+
 `/v2/plugin/login/account` 不返回邮箱字段，WorkBuddy 账号体系以手机号为主，因此本项目拿不到邮箱，也不做推测。
 
 
 ### 窗口登录通道（`external`）
 
-外壳开独立分区窗口加载平台登录页，主进程轮询该分区的会话 Cookie；命中后把 Cookie 与身份候选交给 `/logins/submit`。这条通道拿到的是 Cookie 而不是平台令牌，账号身份只能靠探测。
+外壳开独立分区窗口加载平台登录页，主进程轮询该分区的会话 Cookie；命中后把 Cookie 与身份候选交给 `/logins/submit`。
+
+TRAE 的接口鉴权用 `Authorization: Cloud-IDE-JWT`，这个值不在 Cookie 里，而是页面存储的 `localStorage["Cloud-IDE-Token"]`。因此 TRAE 的完成判定除 Cookie 外还认存储里的 JWT，并把令牌与 Cookie 到期时间一并提交。账号身份也不再依赖页面文本探测：登录后调 `GetUserInfo` 取 `ScreenName` 与打码手机号。
+
+提交字段 `access_token` / `access_token_expires_at` / `cookie_expires_at` 均可选。凭据的 `expires_at` 取令牌与 Cookie 中较晚的一个——TRAE 的令牌只有 8 小时，Cookie 才是长期有效的那个。
 
 #### 身份探测
 
@@ -120,8 +126,8 @@ start → awaiting_user ──主进程命中会话 Cookie──→ success
 | --- | --- | --- |
 | 会话状态 | `services/logins.py` | 终态 `{success, failed, expired}` 不可再改；超时由 `get()` 兜底改写 |
 | 登录态分区 | Electron `persist:login-<accountId>` | 每账号一个，落在便携数据目录的 `electron/Partitions/` 下；关闭窗口不清理 |
-| 凭据 | 经 `AccountService.save_credential()` | 唯一调用方是本模块，`kind` 固定为 `cookie` |
-| 账号标识 | `services/identity.py` 的 `resolve()` | 只在标识为空时回填；探测不到保持空串 |
+| 凭据 | 经 `AccountService.save_credential()` | 唯一调用方是本模块：WorkBuddy 存 `oauth`，TRAE 有令牌时存 `token`，取不到令牌时存 `cookie` |
+| 账号标识 | `services/identity.py` 的 `resolve()`；TRAE 另有 `GetUserInfo` 回填 | 探测路径只在标识为空时回填；TRAE 的平台返回值会覆盖历史标识（该字段系统专写，历史值来自误抓时期） |
 | 平台域名映射 | `login-window.ts` 的 `PLATFORM_DOMAINS` | 决定提交哪些 Cookie；新增平台必须同步 |
 
 实现中的约定：

@@ -5,7 +5,8 @@
 升级前写入的是裸字符串，`decode()` 会把它当作 manual 凭据读回，因此
 历史数据不需要迁移即可继续使用。
 
-读取路径只产出 `CredentialSummary`，调用方拿不到 secret 与 cookie 值。
+读取路径默认只产出 `CredentialSummary`。唯一例外是 `platform_auth()`：它把令牌与
+Cookie 交给适配器，仅限服务层内部调用，接口层不得使用。
 """
 from pydantic import ValidationError
 
