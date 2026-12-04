@@ -1,8 +1,9 @@
 /**
  * 登录窗口内的身份探测。
  *
- * 只读页面自身可访问的数据：localStorage / sessionStorage、页面文本、cookie。
- * 不调用平台接口，也不读本地登录态文件——WorkBuddy 桌面端的登录态是加密信封，
+ * 只读页面自身可访问的数据：localStorage / sessionStorage、页面文本、cookie，
+ * 以及在页面上下文里重放它自己请求过的用户信息接口。
+ * 不读本地登录态文件——WorkBuddy 桌面端的登录态是加密信封，
  * 但页面在登录窗口内跑起来之后，页面自己有可用凭据，从它身上取身份最直接。
  *
  * 只回传命中的候选（邮箱 / 用户名 / uid），不回传原始存储内容：整包回传
@@ -22,7 +23,7 @@ export interface IdentityHints {
  * 优先级：结构化字段（JSON 里的 email/username/uid）→ 任意字符串里的邮箱 →
  * 页面标题与可见文本 → cookie。越靠前越可靠，DOM 文本最易碎，放后面。
  */
-const PROBE_SCRIPT = String.raw`(() => {
+const PROBE_SCRIPT = String.raw`(async () => {
   const EMAIL = /[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/;
   const out = { email: null, username: null, uid: null, sources: [] };
   const clean = (v) => String(v).trim().slice(0, 120);
@@ -33,6 +34,21 @@ const PROBE_SCRIPT = String.raw`(() => {
       const value = obj[key];
       if (typeof value === 'string' && value.trim() && lower.includes(key.toLowerCase())) {
         return value.trim();
+      }
+    }
+    return null;
+  };
+
+  // 接口返回结构不确定，浅层递归找第一个命中的字符串字段
+  const deepPick = (node, keys, depth) => {
+    if (!node || typeof node !== 'object' || depth > 3) return null;
+    const direct = pick(node, keys);
+    if (direct) return direct;
+    for (const key of Object.keys(node)) {
+      const child = node[key];
+      if (child && typeof child === 'object') {
+        const found = deepPick(child, keys, depth + 1);
+        if (found) return found;
       }
     }
     return null;
@@ -91,6 +107,34 @@ const PROBE_SCRIPT = String.raw`(() => {
       const matched = String(document.cookie || '').match(EMAIL);
       if (matched) { out.email = clean(matched[0]); out.sources.push('cookie'); }
     } catch (e) {}
+  }
+
+  // 兜底：重放页面自己请求过的用户信息接口。
+  // 页面登录后必然拉过 profile/account 一类接口，直接复用它的 URL 与凭据，
+  // 比猜接口路径可靠，也不会引入页面尚未发起的请求。
+  if (!out.email) {
+    const candidates = Array.from(new Set(
+      performance.getEntriesByType('resource')
+        .map((entry) => entry.name)
+        .filter((url) => /(user|account|profile|member|login|info|me)/i.test(url))
+        .filter((url) => !/\.(js|css|png|jpe?g|gif|svg|ico|woff2?)(\?|$)/i.test(url)),
+    )).slice(-12);
+
+    for (const url of candidates) {
+      try {
+        const res = await fetch(url, { credentials: 'include', headers: { accept: 'application/json' } });
+        if (!res.ok) continue;
+        const text = (await res.text()).slice(0, 20000);
+        const matched = text.match(EMAIL);
+        if (matched) { out.email = clean(matched[0]); out.sources.push('api:' + url); break; }
+        if (!out.username) {
+          let parsed = null;
+          try { parsed = JSON.parse(text); } catch (e) { parsed = null; }
+          const found = parsed ? deepPick(parsed, ['username', 'nickname', 'displayName', 'preferred_username'], 0) : null;
+          if (found) { out.username = clean(found); out.sources.push('api-field:' + url); }
+        }
+      } catch (e) {}
+    }
   }
 
   return JSON.stringify(out);

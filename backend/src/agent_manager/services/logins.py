@@ -103,6 +103,10 @@ class LoginService:
         detail = f"凭据已保存（{len(cookies)} 项 Cookie），尚未校验"
         if identified:
             detail += f"；账号标识已自动识别（来源 {resolved.kind}）"
+        elif payload.identity is None:
+            detail += "；未收到身份候选"
+        else:
+            detail += "；身份候选未通过校验"
         OperationLogService.record(db, "login.submit", account_id=account.id, message=detail)
         db.commit()
         db.refresh(session)

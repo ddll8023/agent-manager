@@ -51,8 +51,11 @@
 | 2 | 存储值里的邮箱 | 任意字符串按邮箱正则匹配 |
 | 3 | 页面标题与可见文本 | 邮箱正则 |
 | 4 | `document.cookie` | 邮箱正则 |
+| 5 | 重放页面已请求过的用户信息接口 | `performance.getEntriesByType('resource')` 里匹配 user/account/profile 且非静态资源的 URL，同源 `fetch` 后在响应里找邮箱或 username |
 
-只回传命中的候选，不回传原始存储内容。页面文本与 cookie 放在最后，因为客服邮箱、页脚邮箱都在那里，误命中概率最高。
+只回传命中的候选，不回传原始存储内容。页面文本与 cookie 放在最后，因为客服邮箱、页脚邮箱都在那里，误命中概率最高。第 5 级只在前面全空时触发，且只重放页面自己发起过的 URL，不猜接口路径。
+
+另有独立于页面的一级：主进程直接解 Cookie 值里的 JWT payload（`identityFromCookies`），取 `email` / `preferred_username` / `sub`。它不依赖页面渲染，实测优先级最高，取不到邮箱才进页面探测。
 
 服务端 `services/identity.py` 做二次校验：优先邮箱（必须通过正则、长度 ≤100、排除 `noreply@` / `support@` 等系统信箱与 `example.com` 类保留域），其次用户名（≤64，含 `@` `/` `:` 的丢弃），最后 uid。**只在该账号标识为空时写入**，用户填过的值不会被平台返回值覆盖。
 

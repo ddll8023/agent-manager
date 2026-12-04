@@ -62,9 +62,9 @@ AccountFormDrawer 新增态只显示平台
   → commit → 返回 AccountRead → 前端直接打开登录弹窗
 ```
 
-**登录后补填**
+**标识由系统写入**
 
-`POST /accounts/update` 覆盖 `name` / `account_identifier` / `notes`。名称非空由服务端兜底（传空串直接 400）；`account_identifier` 允许置空。前端在登录成功后检查该账号标识仍为空，是则自动打开编辑抽屉引导补填。
+`account_identifier` 没有人工入口：`AccountCreate` 与 `AccountUpdate` 都不接受该字段，只有 `LoginService.submit_cookie` 的身份识别会写它。`POST /accounts/update` 只覆盖 `name` / `status` / `enabled` / `notes`，名称非空由服务端兜底（传空串直接 400）。
 
 `save_credential()` 只由 `LoginService.submit_cookie` 调用：已有 `credential_id` 且记录存在则就地覆写密文，否则新建一条并回填，因此反复登录不会累积记录。
 
@@ -104,7 +104,7 @@ AccountFormDrawer 新增态只显示平台
 
 - **账号表单不接收凭据**。`AccountCreate` / `AccountUpdate` 都没有 `credential` 字段，新建成功后界面直接打开登录弹窗；更换凭据只能重新登录。
 - **凭据来源只读**。摘要由后端注入，前端不能写 `kind`；当前唯一写入方是登录会话（`cookie`），历史数据里的 `manual` 只读展示，不再产生。
-- **账号信息可后置**。`name` 与 `account_identifier` 都不是建号必填：主路径是「选平台 → 登录 → 补信息」，编辑态才渲染这两个字段与备注。
+- **标识不可手填**。`account_identifier` 只由登录识别写入，编辑抽屉里是只读展示；`name` 可留空并自动生成，编辑态可改。
 - **平台不可改**。`AccountUpdate` 没有 `platform` 字段，前端在编辑态禁用平台单选。要换平台只能删了重建。
 - **状态字段由后端默认**。新建账号 `status=ACTIVE`、`enabled=true`，前端不传；`status` 目前没有任何自动流转逻辑，只有手工更新接口能改。
 - **删除不可逆**。账号与凭据同时物理删除，没有软删与回收站，因此界面用初始焦点在取消侧的确认框，而不是撤销提示。

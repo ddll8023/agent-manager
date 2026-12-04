@@ -25,19 +25,23 @@ class AccountBase(BaseModel):
 class AccountCreate(BaseModel):
     """新建账号只需要平台。
 
-    `name` 留空时按 `平台-序号` 自动生成，`account_identifier` 留空表示待登录确认。
-    这样「选择平台 → 登录」是主路径，账号信息在登录之后再补。
+    `name` 留空时按 `平台-序号` 自动生成；`account_identifier` 不接受入参，
+    它只由登录时的身份识别写入。这样「选择平台 → 登录」是唯一主路径。
     """
 
     platform: str
     name: Optional[str] = None
-    account_identifier: Optional[str] = None
     notes: Optional[str] = None
 
 
 class AccountUpdate(BaseModel):
+    """只允许改名称、状态、启用与备注。
+
+    `account_identifier` 不在其中：它是登录时自动识别的结果，不提供人工写入路径，
+    否则「标识从哪来」会有两个答案。
+    """
+
     name: Optional[str] = None
-    account_identifier: Optional[str] = None
     status: Optional[str] = None
     enabled: Optional[bool] = None
     notes: Optional[str] = None

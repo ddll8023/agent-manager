@@ -45,7 +45,6 @@ export interface AccountCreatePayload {
 
 export interface AccountUpdatePayload {
   name?: string;
-  account_identifier?: string;
   status?: AccountStatus;
   enabled?: boolean;
   notes?: string | null;

@@ -71,7 +71,7 @@ V1.2 · 正式版
 3. 打包态启动：PyInstaller onedir + electron-builder 产物可打开窗口，后端托管随包前端，渲染层正常取数。
 4. 构建链：`npm run build`（vue-tsc + vite + tsc）通过；便携 zip 可产出。
 5. 日志与设置（Phase 3，服务层脚本实测 15 项断言全通过）：账号增改删与登录发起各写一条日志；`settings` 默认值回落、越界与未登记键返回 400；登录会话有效期取自设置。
-6. 建号流程：只传 `platform` 可建号，名称按 `平台-序号` 生成、标识留空，登录后由 `/accounts/update` 补填；名称传空串返回 400。
+6. 建号流程：只传 `platform` 可建号，名称按 `平台-序号` 生成、标识为空；`/accounts/update` 不再接受 `account_identifier`；名称传空串返回 400。
 7. 身份识别：`/logins/submit` 带 `identity` 时按 邮箱 → 用户名 → uid 取第一个通过校验的值回填标识，已有标识不覆盖；客服/系统信箱与截断邮箱被拒；不带 `identity` 时不报错、仅保持待确认。
 
 ## 2.4 未开始与阻塞
@@ -134,14 +134,14 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 | id | TEXT | 主键，UUID |
 | platform | TEXT | WorkBuddy / TRAE |
 | name | TEXT | 自定义名称。未填时由服务端按 `平台-序号` 生成占位名（如 `WorkBuddy-01`），永远非空 |
-| account_identifier | TEXT | 邮箱、用户名或 uid。登录时从页面自动识别并回填（优先邮箱），识别不到留空串，界面显示「待登录确认」 |
+| account_identifier | TEXT | 邮箱、用户名或 uid。只由登录时的身份识别写入（优先邮箱），**不提供人工写入路径**；识别不到留空串，界面显示「未识别」 |
 | credential_id | TEXT | 凭据引用，可为空 |
 | status | TEXT | ACTIVE / DISABLED / EXPIRED / ERROR / UNKNOWN |
 | enabled | BOOLEAN | 是否启用 |
 | notes | TEXT | 备注 |
 | created_at / updated_at | DATETIME | 创建与更新时间 |
 
-账号的建立顺序是「选平台 → 登录 → 补信息」：`name` 与 `account_identifier` 都不是建号必填项，登录成功后界面会引导补填。状态当前只能人工修改，没有自动流转；首页「异常账号」按 `EXPIRED` / `ERROR` 统计。
+账号的建立顺序是「选平台 → 登录」：`name` 可留空并自动生成，`account_identifier` 不接受入参，只由登录身份识别写入。状态当前只能人工修改，没有自动流转；首页「异常账号」按 `EXPIRED` / `ERROR` 统计。
 
 ## 4.2 credentials
 
@@ -196,7 +196,7 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 | POST | /accounts/create | 添加账号，只需 `platform`；`name` 留空按规则生成 |
 | POST | /accounts/list | 账号列表 |
 | POST | /accounts/get | 账号详情 |
-| POST | /accounts/update | 修改账号名称、标识、状态、启用与备注 |
+| POST | /accounts/update | 修改账号名称、状态、启用与备注；标识不可手工修改 |
 | POST | /accounts/delete | 删除账号并清理凭据 |
 | POST | /logins/start | 发起登录会话 |
 | POST | /logins/submit | 主进程回传窗口中的 Cookie 与身份候选，写入凭据并回填账号标识 |

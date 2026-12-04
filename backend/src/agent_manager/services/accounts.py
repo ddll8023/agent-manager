@@ -89,15 +89,15 @@ class AccountService:
     def create_account(db: Session, account_in: AccountCreate) -> Account:
         get_platform(account_in.platform)
 
-        # 名称与标识都不是必填：主路径是「选平台 → 登录」，账号信息登录后再补
+        # 名称可留空：主路径是「选平台 → 登录」，名称之后可改
         name = (account_in.name or "").strip() or AccountService._default_name(db, account_in.platform)
-        identifier = (account_in.account_identifier or "").strip()
 
         db_account = Account(
             id=str(uuid.uuid4()),
             platform=account_in.platform,
             name=name,
-            account_identifier=identifier,
+            # 标识只由登录身份识别写入，这里始终从空开始
+            account_identifier="",
             notes=account_in.notes,
         )
         db.add(db_account)
@@ -133,8 +133,6 @@ class AccountService:
             if not name:
                 raise HTTPException(status_code=400, detail="Account name cannot be empty")
             update_data["name"] = name
-        if "account_identifier" in update_data:
-            update_data["account_identifier"] = (update_data["account_identifier"] or "").strip()
 
         for key, value in update_data.items():
             setattr(account, key, value)

@@ -36,9 +36,12 @@
           <el-input v-model="form.name" maxlength="50" placeholder="便于识别的自定义名称" />
         </el-form-item>
 
-        <el-form-item label="账号标识" prop="account_identifier">
-          <el-input v-model="form.account_identifier" maxlength="100" placeholder="邮箱或平台账号 ID" />
-        </el-form-item>
+        <div class="readonly-row">
+          <span class="readonly-label">账号标识</span>
+          <span v-if="form.account_identifier" class="readonly-value">{{ form.account_identifier }}</span>
+          <span v-else class="readonly-value readonly-value--muted">未识别</span>
+          <span class="readonly-note">由登录时自动识别，不手工填写</span>
+        </div>
       </template>
 
       <p v-if="isEdit" class="credential-state">
@@ -107,16 +110,12 @@ const rules: FormRules = {
     { required: true, message: '请填写账号名称', trigger: 'blur' },
     { max: 50, message: '不超过 50 个字符', trigger: 'blur' },
   ],
-  account_identifier: [
-    { required: true, message: '请填写账号标识', trigger: 'blur' },
-    { max: 100, message: '不超过 100 个字符', trigger: 'blur' },
-  ],
 };
 
 const hint = computed(() =>
   isEdit.value
     ? '平台与凭据不可在此修改；需要更换凭据请重新登录。'
-    : '只需选择平台：创建后立刻打开登录窗口，账号名称与标识在登录成功后填写。',
+    : '只需选择平台：创建后立刻打开登录窗口，账号标识由登录时自动识别。',
 );
 
 /** 已录入凭据的来源与时间，只在编辑态展示；不回显任何凭据内容。 */
@@ -173,18 +172,13 @@ async function submit(): Promise<void> {
   }
 
   const name = form.name.trim();
-  const identifier = form.account_identifier.trim();
   const notes = form.notes.trim() || null;
 
   saving.value = true;
   try {
     let created: Account | undefined;
     if (props.account) {
-      await updateAccount(props.account.id, {
-        name,
-        account_identifier: identifier,
-        notes,
-      });
+      await updateAccount(props.account.id, { name, notes });
       ElMessage.success('账号已更新');
     } else {
       // 新增只提交平台：名称由后端生成占位值，其余等登录完成后再补
@@ -202,6 +196,30 @@ async function submit(): Promise<void> {
 </script>
 
 <style scoped>
+.readonly-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: var(--am-form-gap);
+}
+.readonly-label {
+  color: var(--am-text-2);
+  font-size: 12.5px;
+}
+.readonly-value {
+  color: var(--am-text);
+  font-size: 12.5px;
+  font-family: var(--am-font-mono);
+  word-break: break-all;
+}
+.readonly-value--muted {
+  color: var(--am-text-3);
+  font-family: inherit;
+}
+.readonly-note {
+  color: var(--am-text-3);
+  font-size: 11px;
+}
 .drawer-hint {
   margin: 0 0 16px;
   padding: 8px 11px;
