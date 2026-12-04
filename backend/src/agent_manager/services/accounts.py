@@ -1,9 +1,10 @@
 """
 账号管理业务服务，处理账号数据的业务逻辑与数据库操作。
 
-凭据在此处完成加密与级联维护：账号创建/更新时写入 credentials 表，
-账号删除时同步删除对应凭据，不保留孤儿密文。凭据内容是结构化 payload
-（见 services/credentials.py），读取侧只暴露摘要，不回传明文。
+凭据不经过账号接口：`create_account` / `update_account` 只维护账号字段，
+凭据由登录会话调用本模块的 `save_credential()` 写入，保证「凭据从哪来」
+只有一条路径。账号删除时同步删除对应凭据，不保留孤儿密文。凭据内容是
+结构化 payload（见 services/credentials.py），读取侧只暴露摘要，不回传明文。
 """
 import uuid
 
@@ -77,11 +78,9 @@ class AccountService:
         get_platform(account_in.platform)
         db_account = Account(
             id=str(uuid.uuid4()),
-            **account_in.model_dump(exclude={"credential"}),
+            **account_in.model_dump(),
         )
         db.add(db_account)
-        if account_in.credential:
-            AccountService.save_credential(db, db_account, CredentialPayload(secret=account_in.credential))
         OperationLogService.record(
             db,
             "account.create",
@@ -106,16 +105,12 @@ class AccountService:
     @staticmethod
     def update_account(db: Session, account_id: str, account_in: AccountUpdate) -> Account:
         account = AccountService.get_account(db, account_id)
-        update_data = account_in.model_dump(exclude_unset=True, exclude={"credential"})
+        update_data = account_in.model_dump(exclude_unset=True)
         for key, value in update_data.items():
             setattr(account, key, value)
-        if account_in.credential is not None:
-            AccountService.save_credential(db, account, CredentialPayload(secret=account_in.credential))
 
         # 只记录字段名，不记录字段值：notes 与 account_identifier 都可能含敏感信息
         changed = sorted(update_data)
-        if account_in.credential is not None:
-            changed.append("credential")
         OperationLogService.record(
             db,
             "account.update",

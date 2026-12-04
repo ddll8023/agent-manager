@@ -39,15 +39,11 @@ export interface AccountCreatePayload {
   name: string;
   account_identifier: string;
   notes?: string | null;
-  /** 明文凭据，仅入参；后端加密后只回传 credential_id */
-  credential?: string;
 }
 
 export interface AccountUpdatePayload {
   name?: string;
   account_identifier?: string;
-  /** 传入即覆盖凭据密文 */
-  credential?: string;
   status?: AccountStatus;
   enabled?: boolean;
   notes?: string | null;
@@ -79,7 +75,7 @@ export function getStatusMeta(status: string): { label: string; tone: string } {
   return STATUS_META[status as AccountStatus] ?? STATUS_META.UNKNOWN;
 }
 
-/** 凭据来源展示名。 */
+/** 凭据来源。`manual` 已不再产生，仅为读回历史数据保留展示名。 */
 export const CREDENTIAL_KIND_LABELS: Record<CredentialKind, string> = {
   manual: '手工录入',
   cookie: '浏览器会话',

@@ -34,7 +34,9 @@
 | `frontend/src/components/LoginDialog.vue` | 按平台声明渲染「打开登录窗口」或 Cookie 输入；轮询会话状态 |
 | `frontend/src/types/desktop.d.ts` | `window.desktop` 类型；浏览器态为 undefined |
 
-平台声明来自 `adapters/base.py`：WorkBuddy 为 `external + manual`，TRAE 为 `external + cookie + manual`。界面通过 `POST /accounts/platforms` 读取，不硬编码。
+平台声明来自 `adapters/base.py`：WorkBuddy 为 `external`，TRAE 为 `external + cookie`。界面通过 `POST /accounts/platforms` 读取，不硬编码。
+
+`manual`（手工粘贴凭据）已停用：账号表单不再接受凭据录入，凭据只能由登录通道采集。`LoginMode.MANUAL` 枚举保留，仅用于读回历史 `login_sessions.mode`。
 
 ## 状态机
 

@@ -1,8 +1,9 @@
 """
 账号管理 Pydantic Schema。
 
-凭据只以明文形式进入接口，不落库也不回传：写入时由 service 加密进 credentials 表，
-读取时只暴露 credential_id 与不含内容的摘要，符合「前端不得获取完整认证凭据」的约束。
+凭据不经过账号接口：账号表单只接收平台、名称、标识与备注，凭据一律由
+登录会话（`/logins/submit`）采集后写入，读取侧只暴露 `credential_id` 与
+不含内容的摘要。这样「哪个通道能改凭据」只有一处答案。
 """
 from datetime import datetime
 from typing import Optional
@@ -21,8 +22,7 @@ class AccountBase(BaseModel):
 
 
 class AccountCreate(AccountBase):
-    # 明文凭据，仅用于入参；为空表示先建账号、后补凭据
-    credential: Optional[str] = None
+    """新建账号只建账号本身；凭据随后由登录采集，不在此入参。"""
 
 
 class AccountUpdate(BaseModel):
@@ -31,8 +31,6 @@ class AccountUpdate(BaseModel):
     status: Optional[str] = None
     enabled: Optional[bool] = None
     notes: Optional[str] = None
-    # 传入即覆盖凭据密文；不传表示保持不变
-    credential: Optional[str] = None
 
 
 class AccountRead(AccountBase):

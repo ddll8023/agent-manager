@@ -111,7 +111,9 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 
 ## 3.3 平台接入边界
 
-平台差异集中在 `adapters/base.py` 的静态声明：`login_modes`（manual / cookie / external）与 `capabilities`（login / quota / checkin）。界面按声明渲染登录入口；未登记的平台在创建账号时直接拒绝。
+平台差异集中在 `adapters/base.py` 的静态声明：`login_modes`（cookie / external）与 `capabilities`（login / quota / checkin）。界面按声明渲染登录入口；未登记的平台在创建账号时直接拒绝。
+
+`manual` 已停用：账号表单只建账号本身，不接受凭据录入，凭据一律由登录通道采集后写入。枚举值保留在 `LoginMode` 里，因为 `login_sessions.mode` 存历史取值。
 
 `capabilities` 只表示「平台自身具备什么」，来自产品文档与站点观察；`verified_capabilities` 表示「本机实测通过什么」，当前两个平台均为空集。两者必须分开读：把声明当实现用，界面就会渲染出必然失败的按钮。额度与签到在适配器落地并实测通过前，按不具备处理，`/accounts/platforms` 的 `verified_capabilities` 是唯一判断依据。
 
@@ -147,7 +149,7 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 | encrypted_data | TEXT | `CredentialPayload` 的 JSON 密文 |
 | created_at / updated_at | DATETIME | 时间戳 |
 
-`CredentialPayload` 包含来源（manual / cookie）、手工凭据或 Cookie 字典、localStorage、平台账号标识与 User-Agent、采集时间、过期时间。读取侧只返回摘要（来源、采集时间、是否已录入），任何接口不回传明文。删除账号时同步删除凭据，不保留孤儿密文。
+`CredentialPayload` 包含来源（cookie，历史数据可能是 manual）、Cookie 字典、localStorage、平台账号标识与 User-Agent、采集时间、过期时间。读取侧只返回摘要（来源、采集时间、是否已录入），任何接口不回传明文。删除账号时同步删除凭据，不保留孤儿密文。
 
 ## 4.3 login_sessions
 
@@ -155,7 +157,7 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 | --- | --- | --- |
 | id | TEXT | 主键 |
 | platform / account_id | TEXT | 平台与账号 |
-| mode | TEXT | manual / cookie / external |
+| mode | TEXT | external / cookie；historical 记录可能为 manual |
 | status | TEXT | pending / awaiting_user / verifying / success / failed / expired |
 | failure_reason | TEXT | expired / risk_blocked / credential_invalid / network |
 | message | TEXT | 结果描述 |
@@ -192,7 +194,7 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 | POST | /accounts/create | 添加账号 |
 | POST | /accounts/list | 账号列表 |
 | POST | /accounts/get | 账号详情 |
-| POST | /accounts/update | 修改账号，可覆盖凭据 |
+| POST | /accounts/update | 修改账号名称、标识、状态、启用与备注 |
 | POST | /accounts/delete | 删除账号并清理凭据 |
 | POST | /logins/start | 发起登录会话 |
 | POST | /logins/submit | 提交 Cookie 并写入凭据 |
@@ -219,11 +221,11 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 已实现：
 
 - 凭据 Fernet 加密落库；密钥存于 `<data>/.secret_key`（权限 600，首次使用自动生成），可由环境变量 `SECRET_KEY` 覆盖。密钥随 `data/` 一起备份，换机后可解密。
-- 凭据明文只出现在入参，读取侧仅返回摘要；日志不输出 Token 与 Cookie。
+- 凭据明文只出现在 `/logins/submit` 的入参，账号接口不接收凭据；读取侧仅返回摘要；日志不输出 Token 与 Cookie。
 - 仅监听 `127.0.0.1`；开发态 CORS 限定 5173 两个来源。
 - 删除账号级联删除凭据。
 
-待完成：签到与凭据修改类接口的请求校验、备份文件的加密与校验、打包侧代码签名。
+待完成：登录提交与签到类接口的请求校验、备份文件的加密与校验、打包侧代码签名。
 
 # 7. 打包与分发
 
@@ -271,6 +273,6 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
-| V1.2 | 2026-12-04 | Phase 3 数据地基：新增 quota_snapshots、checkin_records、operation_logs、settings 四表；平台声明拆出 `verified_capabilities`；操作日志与系统设置两条链路打通（含前端页面）；登录会话有效期改为读设置 |
+| V1.2 | 2026-12-04 | Phase 3 数据地基：新增 quota_snapshots、checkin_records、operation_logs、settings 四表；平台声明拆出 `verified_capabilities`；操作日志与系统设置两条链路打通（含前端页面）；登录会话有效期改为读设置；停用 manual 手工凭据，账号接口不再接收 `credential` |
 | V1.1 | 2026-12-04 | 转为正式版：删除初稿的探索性内容与重复章节，聚焦实现与进度；补充 `login_sessions`、`/logins` 接口、桌面外壳、打包与图标、验收与测试现状 |
 | V1.0 | 2026-12-03 | 初稿，明确产品方向、功能范围与技术路线 |

@@ -38,16 +38,6 @@
         <el-input v-model="form.account_identifier" maxlength="100" placeholder="邮箱或平台账号 ID" />
       </el-form-item>
 
-      <el-form-item :label="isEdit ? '登录凭据' : '登录凭据（选填）'" prop="credential">
-        <el-input
-          v-model="form.credential"
-          type="password"
-          show-password
-          autocomplete="new-password"
-          :placeholder="isEdit ? '留空则不修改现有凭据' : '可留空，创建后直接登录采集'"
-        />
-      </el-form-item>
-
       <p v-if="isEdit" class="credential-state">
         <template v-if="accountSummary">
           当前凭据：{{ credentialKindLabel }}，录入于
@@ -55,6 +45,8 @@
           <span v-if="credentialExpired" class="is-expired">（已过期）</span>
         </template>
         <template v-else>尚未录入凭据</template>
+        <br />
+        凭据只能通过「登录」采集，重新登录即可覆盖旧凭据。
       </p>
 
       <el-form-item label="备注（选填）" prop="notes">
@@ -100,7 +92,6 @@ const form = reactive({
   name: '',
   account_identifier: '',
   notes: '',
-  credential: '',
 });
 
 /**
@@ -121,8 +112,8 @@ const rules: FormRules = {
 
 const hint = computed(() =>
   isEdit.value
-    ? '平台不可修改；凭据不回显，留空表示保持不变。'
-    : '账号创建后可直接打开登录窗口完成平台登录；下方凭据为手工兜底，可留空。',
+    ? '平台与凭据不可在此修改；需要更换凭据请重新登录。'
+    : '账号创建后会直接打开登录窗口，由平台登录完成凭据采集。',
 );
 
 /** 已录入凭据的来源与时间，只在编辑态展示；不回显任何凭据内容。 */
@@ -161,7 +152,6 @@ function fillForm(): void {
   form.name = account?.name ?? '';
   form.account_identifier = account?.account_identifier ?? '';
   form.notes = account?.notes ?? '';
-  form.credential = '';
   formRef.value?.clearValidate();
 }
 
@@ -170,7 +160,6 @@ function resetForm(): void {
   form.name = '';
   form.account_identifier = '';
   form.notes = '';
-  form.credential = '';
 }
 
 /** 提交：校验失败不关窗、不清空，仅提示首个错误字段。 */
@@ -183,7 +172,6 @@ async function submit(): Promise<void> {
   const name = form.name.trim();
   const identifier = form.account_identifier.trim();
   const notes = form.notes.trim() || null;
-  const credential = form.credential ? form.credential : undefined;
 
   saving.value = true;
   try {
@@ -193,7 +181,6 @@ async function submit(): Promise<void> {
         name,
         account_identifier: identifier,
         notes,
-        ...(credential ? { credential } : {}),
       });
       ElMessage.success('账号已更新');
     } else {
@@ -202,7 +189,6 @@ async function submit(): Promise<void> {
         name,
         account_identifier: identifier,
         notes,
-        ...(credential ? { credential } : {}),
       });
       ElMessage.success('账号已创建');
     }
