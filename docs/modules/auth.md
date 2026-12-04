@@ -55,7 +55,16 @@
 
 只回传命中的候选，不回传原始存储内容。页面文本与 cookie 放在最后，因为客服邮箱、页脚邮箱都在那里，误命中概率最高。第 5 级只在前面全空时触发，且只重放页面自己发起过的 URL，不猜接口路径。
 
-另有独立于页面的一级：主进程直接解 Cookie 值里的 JWT payload（`identityFromCookies`），取 `email` / `preferred_username` / `sub`。它不依赖页面渲染，实测优先级最高，取不到邮箱才进页面探测。
+另外两级由主进程完成，不依赖页面渲染：
+
+| 级别 | 实现 | 说明 |
+| --- | --- | --- |
+| 最高 | `network-capture.ts` | 用 CDP（`webContents.debugger`）挂 Network 域，收集页面自己发出的 JSON 响应体，从响应里取 email / username / uid |
+| 次高 | `identityFromCookies()` | 直接解 Cookie 值里的 JWT payload，取 `email` / `preferred_username` / `sub` |
+
+取候选的实际顺序是 CDP 响应 → Cookie JWT → 页面内探测。抓真实响应优于事后重放：重放常因缺少 header、method 或签名而静默失败。CDP attach 失败（DevTools 占用调试通道）时自动跳过，不影响登录。
+
+未命中时主进程把「JSON 响应的路径与顶层键名 + 页面接口清单」随提交回传，写入 `login.submit` 日志的「诊断：」段——只回传键名不回传值，用于确认平台返回结构。
 
 服务端 `services/identity.py` 做二次校验：优先邮箱（必须通过正则、长度 ≤100、排除 `noreply@` / `support@` 等系统信箱与 `example.com` 类保留域），其次用户名（≤64，含 `@` `/` `:` 的丢弃），最后 uid。**只在该账号标识为空时写入**，用户填过的值不会被平台返回值覆盖。
 

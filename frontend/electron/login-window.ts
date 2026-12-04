@@ -14,6 +14,7 @@ import { BrowserWindow, ipcMain, session, type Cookie } from 'electron';
 
 import { backendBaseUrl } from './backend';
 import { identityFromCookies, probeIdentity, type IdentityHints } from './identity-probe';
+import { NetworkCapture } from './network-capture';
 
 const POLL_INTERVAL = 2000;
 const LOGIN_TIMEOUT = 10 * 60 * 1000;
@@ -85,6 +86,10 @@ async function openLogin(params: LoginParams): Promise<{ ok: boolean; message?: 
   });
   windows.set(params.accountId, win);
 
+  // 采集页面真实响应：身份从中取比事后重放稳
+  const capture = new NetworkCapture();
+  capture.start(win);
+
   let settled = false;
   const startedAt = Date.now();
 
@@ -105,12 +110,13 @@ async function openLogin(params: LoginParams): Promise<{ ok: boolean; message?: 
     }
     settled = true;
     clearInterval(timer);
-    await submitCookies(params, cookies, win);
+    await submitCookies(params, cookies, win, capture);
     win.close();
   }, POLL_INTERVAL);
 
   win.on('closed', async () => {
     clearInterval(timer);
+    capture.stop();
     windows.delete(params.accountId);
     if (!settled) {
       settled = true;
@@ -148,12 +154,16 @@ async function submitCookies(
   params: LoginParams,
   cookies: Cookie[],
   win: BrowserWindow,
+  capture: NetworkCapture,
 ): Promise<void> {
   const scoped = platformCookies(cookies, params.platform);
   const cookieHeader = scoped.map((cookie) => `${cookie.name}=${cookie.value}`).join('; ');
 
-  // 先读 Cookie 里的 JWT（同步、最稳）；拿不到邮箱再进页面探测补
-  let identity = identityFromCookies(scoped);
+  // 优先级：页面真实响应（CDP）→ Cookie 里的 JWT → 页面内探测
+  let identity: IdentityHints | null = capture.identity();
+  if (!identity?.email) {
+    identity = mergeIdentity(identity, identityFromCookies(scoped));
+  }
   let endpoints: string[] = [];
   if (!identity?.email) {
     // cookie 命中时页面往往还在跳转，留一点渲染时间再读 DOM / storage
@@ -164,12 +174,14 @@ async function submitCookies(
   }
   console.log('[login] 身份候选：', identity ? Object.keys(identity).join(',') : '未命中');
 
+  // 未命中时回传响应结构与页面接口，便于判断平台到底有没有可读身份
+  const diagnostics = identity ? undefined : [...capture.structure(), ...endpoints].slice(-8);
+
   await post('/api/v1/logins/submit', {
     session_id: params.sessionId,
     cookie: cookieHeader,
     identity: identity ?? undefined,
-    // 未命中身份时把页面接口一并回传，便于判断该抓哪个接口，避免反复试错
-    page_endpoints: identity ? undefined : endpoints.slice(-8),
+    diagnostics,
   });
 }
 

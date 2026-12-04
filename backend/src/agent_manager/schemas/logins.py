@@ -60,8 +60,8 @@ class LoginCookieSubmit(BaseModel):
     cookie: str
     # 身份候选，缺省表示探测没命中；不影响凭据落库
     identity: Optional[IdentityHints] = None
-    # 未命中身份时回传的页面接口路径，只用于日志诊断，不入库
-    page_endpoints: Optional[list[str]] = None
+    # 未命中身份时回传的响应结构与页面接口，只用于日志诊断，不入库
+    diagnostics: Optional[list[str]] = None
 
 
 class LoginFail(BaseModel):
