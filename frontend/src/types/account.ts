@@ -115,9 +115,23 @@ export const CREDENTIAL_KIND_LABELS: Record<CredentialKind, string> = {
   token: '访问令牌',
 };
 
-/** 凭据是否已过期；无过期时间视为长期有效。 */
+/**
+ * 凭据是否已过期；无过期时间视为长期有效。
+ *
+ * 后端存的是 naive UTC，直接 `new Date` 会按本地时区解析，比真实时间早 8 小时，
+ * 于是刚签发的令牌被判成「已过期」。没有时区标记时补 `Z` 再比较。
+ */
 export function isCredentialExpired(summary: CredentialSummary): boolean {
-  return summary.expires_at !== null && new Date(summary.expires_at).getTime() <= Date.now();
+  if (summary.expires_at === null) {
+    return false;
+  }
+  const raw = summary.expires_at;
+  const normalized = raw.endsWith('Z') || /[+-]\d{2}:\d{2}$/.test(raw) ? raw : `${raw}Z`;
+  const expiresAt = new Date(normalized).getTime();
+  if (Number.isNaN(expiresAt)) {
+    return false;
+  }
+  return expiresAt <= Date.now();
 }
 
 /** 平台声明，由 /accounts/platforms 下发。 */
