@@ -1,13 +1,15 @@
 <!--
   首页总览。
-  当前数据源只有账号接口，因此统计与平台卡片均由 /accounts/list 前端聚合；
-  额度与签到尚无后端接口，一律显示「未接入」，不填占位数字。
+
+  数据源只有本地接口：账号列表、额度快照、签到记录。首页刻意不调用平台接口，
+  否则每次进入都要等平台响应；额度与签到显示的是「最近一次刷新/签到」的结果，
+  从未查询过的账号显示「未刷新」而不是 0。
 -->
 <template>
   <div class="dash">
     <div class="section-head">
       <h2>今日概览</h2>
-      <span class="note">数据来源：账号列表接口</span>
+      <span class="note">数据来源：账号列表 + 本地额度快照与签到记录</span>
       <button class="am-btn" :disabled="loading" @click="load">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M21 12a9 9 0 1 1-3-6.7" />
@@ -74,11 +76,17 @@
         <div class="card-body">
           <div class="metric-row">
             <span class="k">剩余额度</span>
-            <span class="pending">未接入</span>
+            <span v-if="platform.remaining !== null" class="v">
+              {{ formatQuota(platform.remaining) }}<em class="unit">{{ platform.unit }}</em>
+            </span>
+            <span v-else class="pending">未刷新</span>
           </div>
           <div class="metric-row">
             <span class="k">今日签到</span>
-            <span class="pending">未接入</span>
+            <span v-if="platform.checkedTotal" class="v">
+              {{ platform.checkedCount }} / {{ platform.checkedTotal }}
+            </span>
+            <span v-else class="pending">—</span>
           </div>
           <div class="metric-row">
             <span class="k">异常账号</span>
@@ -117,8 +125,11 @@
                 {{ getStatusMeta(account.status).label }}
               </span>
             </td>
-            <td class="is-num">—</td>
-            <td><span class="am-tag am-tag--mute">未接入</span></td>
+            <td class="is-num">{{ quotaText(account.id) }}</td>
+            <td>
+              <span v-if="checkinToday[account.id]" class="am-tag am-tag--ok">已签到</span>
+              <span v-else class="am-tag am-tag--mute">未签到</span>
+            </td>
             <td class="is-mono">{{ formatTime(account.updated_at) }}</td>
           </tr>
           <tr v-if="!accounts.length">
@@ -133,23 +144,66 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { listAccounts } from '../../api/accounts';
+import { listQuotas } from '../../api/quotas';
+import { listCheckinRecords } from '../../api/checkins';
 import { getPlatformMeta, getStatusMeta, type Account } from '../../types/account';
+import { formatQuota, quotaUnitLabel, type AccountQuota } from '../../types/quota';
 
 const accounts = ref<Account[]>([]);
+const quotas = ref<AccountQuota[]>([]);
+/** 账号 id → 今日是否已签到。只由本地签到记录推导，不在首页触发平台查询 */
+const checkinToday = ref<Record<string, boolean>>({});
 const loading = ref(false);
 const error = ref('');
 
-/** 拉取账号列表；失败时保留上一份数据并展示错误文案。 */
+/** 拉本地数据。签到记录失败不阻断首页主体，额度与账号照常展示。 */
 async function load(): Promise<void> {
   loading.value = true;
   error.value = '';
   try {
-    accounts.value = await listAccounts();
+    const [accountList, quotaList] = await Promise.all([listAccounts(), listQuotas()]);
+    accounts.value = accountList;
+    quotas.value = quotaList;
+    await loadCheckins();
   } catch (err) {
     error.value = (err as Error).message;
   } finally {
     loading.value = false;
   }
+}
+
+/**
+ * 取最近 50 条签到记录推导今日状态。
+ *
+ * 判定只认当天且 success / already_checked 的记录：失败记录会留在历史里，
+ * 若把「有记录」当成「已签」会把失败误报成成功。
+ */
+async function loadCheckins(): Promise<void> {
+  try {
+    const page = await listCheckinRecords({ page: 1, page_size: 50 });
+    const today = localDateString(new Date());
+    const map: Record<string, boolean> = {};
+    for (const record of page.items) {
+      if (record.account_id in map) {
+        continue;
+      }
+      const day = localDateString(new Date(`${record.attempted_at}Z`));
+      map[record.account_id] =
+        day === today && (record.status === 'success' || record.status === 'already_checked');
+    }
+    checkinToday.value = map;
+  } catch {
+    checkinToday.value = {};
+  }
+}
+
+/** 后端时间是 naive UTC，末尾补 Z 再取本地日期，避免跨日判断偏移 8 小时。 */
+function localDateString(date: Date): string {
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+  const pad = (input: number) => String(input).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 onMounted(load);
@@ -183,14 +237,40 @@ const platforms = computed(() => {
     list.push(account);
     grouped.set(account.platform, list);
   }
-  return Array.from(grouped, ([name, list]) => ({
-    name,
-    meta: getPlatformMeta(name),
-    total: list.length,
-    active: list.filter((a) => a.status === 'ACTIVE').length,
-    abnormal: list.filter((a) => a.status === 'EXPIRED' || a.status === 'ERROR').length,
-  }));
+  const quotaByAccount = new Map(quotas.value.map((item) => [item.account_id, item]));
+  return Array.from(grouped, ([name, list]) => {
+    // 额度只累加同单位值：跨单位相加没有意义，单位不一致时整体不给合计
+    const known = list
+      .map((account) => quotaByAccount.get(account.id))
+      .filter((item): item is AccountQuota => Boolean(item) && item!.remaining_total !== null);
+    const units = new Set(known.map((item) => item.snapshots[0]?.unit ?? ''));
+    const remaining =
+      known.length && units.size === 1
+        ? known.reduce((sum, item) => sum + (item.remaining_total ?? 0), 0)
+        : null;
+    const checkedIds = list.filter((account) => checkinToday.value[account.id]);
+    return {
+      name,
+      meta: getPlatformMeta(name),
+      total: list.length,
+      active: list.filter((a) => a.status === 'ACTIVE').length,
+      abnormal: list.filter((a) => a.status === 'EXPIRED' || a.status === 'ERROR').length,
+      remaining,
+      unit: remaining === null ? '' : quotaUnitLabel(known[0]?.snapshots[0]?.unit ?? null),
+      checkedCount: checkedIds.length,
+      checkedTotal: list.length,
+    };
+  });
 });
+
+/** 单账号剩余额度文案；从未刷新的账号返回「—」，与真实的 0 区分。 */
+function quotaText(accountId: string): string {
+  const quota = quotas.value.find((item) => item.account_id === accountId);
+  if (!quota || quota.remaining_total === null) {
+    return '—';
+  }
+  return `${formatQuota(quota.remaining_total)} ${quotaUnitLabel(quota.snapshots[0]?.unit ?? null)}`;
+}
 
 /** 账号标识脱敏：邮箱保留前两位与域名，其余保留首尾各两位。 */
 function mask(identifier: string): string {
@@ -345,6 +425,14 @@ function formatTime(value: string): string {
   font-weight: 600;
   color: var(--am-text);
   font-variant-numeric: tabular-nums;
+}
+/* 额度单位用小字后缀，避免与数值同权重导致「1266.51 积分」被读成两个值 */
+.metric-row .unit {
+  margin-left: 3px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--am-text-3);
 }
 .pending {
   color: var(--am-text-3);

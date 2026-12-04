@@ -1,0 +1,133 @@
+"""
+额度查询服务。
+
+一次刷新写一批快照：同一 `fetched_at` 下的每行对应平台的一个额度分组
+（套餐基础、套餐赠送、购买、平台奖励）。不就地更新历史记录，额度变化只能
+靠时间序列还原。
+
+平台能力以 `verified_capabilities` 为准：未验证的平台直接拒绝，不返回
+「暂无数据」这类看起来正常、实际永远为空的结果。
+"""
+import uuid
+from datetime import datetime
+
+from fastapi import HTTPException
+from sqlalchemy.orm import Session
+
+from ..adapters.base import PlatformCapability, get_platform
+from ..adapters.workbuddy import billing as workbuddy_billing
+from ..models.account import Account
+from ..models.quota_snapshot import QuotaSnapshot
+from ..schemas.credential import CredentialKind
+from .accounts import AccountService
+from .operation_logs import OperationLogService
+
+# 单次查询扫描的明细行上限：额度历史只用于还原最近状态，不做全量统计
+MAX_SCAN_ROWS = 2000
+
+
+class QuotaService:
+    @staticmethod
+    def refresh(db: Session, account_id: str) -> list[QuotaSnapshot]:
+        """向平台查询一次额度并落快照，返回本次写入的分组行。"""
+        account = AccountService.get_account(db, account_id)
+        spec = get_platform(account.platform)
+        if PlatformCapability.QUOTA not in spec.verified_capabilities:
+            raise HTTPException(
+                status_code=400, detail=f"{spec.display_name} 的额度查询尚未验证，不能调用"
+            )
+        if account.platform != "WorkBuddy":
+            raise HTTPException(status_code=400, detail=f"{spec.display_name} 的额度适配器未实现")
+
+        payload = AccountService.credential_payload(db, account)
+        if payload is None or payload.kind != CredentialKind.OAUTH or not payload.oauth:
+            raise HTTPException(status_code=400, detail="账号没有可用令牌，请先登录")
+
+        try:
+            summary = workbuddy_billing.fetch_quota(
+                payload.oauth.access_token,
+                payload.platform_uid or "",
+                payload.oauth.domain,
+            )
+        except workbuddy_billing.BillingError as exc:
+            # 失败也要留痕：额度为空时，日志是判断「没查」还是「查了失败」的唯一依据
+            OperationLogService.record(
+                db,
+                "quota.refresh",
+                status="failed",
+                account_id=account.id,
+                message=f"刷新额度失败：{exc.message}",
+            )
+            db.commit()
+            status = 401 if exc.status == 401 else 502
+            raise HTTPException(status_code=status, detail=exc.message) from exc
+
+        fetched_at = datetime.utcnow()
+        snapshots = [
+            QuotaSnapshot(
+                id=str(uuid.uuid4()),
+                account_id=account.id,
+                quota_type=group.kind,
+                total=group.total,
+                remaining=group.remaining,
+                used=group.used,
+                unit=group.unit,
+                fetched_at=fetched_at,
+            )
+            for group in summary.groups
+        ]
+        if snapshots:
+            db.add_all(snapshots)
+
+        # 平台未返回分组时保持空列表，界面按「平台未返回额度」展示，不补 0
+        detail = f"刷新额度「{account.name}」：{len(snapshots)} 个分组"
+        if summary.subscription_name:
+            detail += f"，套餐 {summary.subscription_name}"
+        if not snapshots:
+            detail += "（平台未返回额度分组）"
+        OperationLogService.record(db, "quota.refresh", account_id=account.id, message=detail)
+        db.commit()
+        return snapshots
+
+    @staticmethod
+    def latest(db: Session, account_id: str | None = None) -> list[dict]:
+        """取每个账号最新一批快照，供接口按账号聚合输出。
+
+        按 `fetched_at` 倒序扫描后按账号分组：同一时间戳的行属于同一次刷新，
+        只保留每个账号的第一批，避免把历史批次混进当前展示。
+        """
+        query = db.query(QuotaSnapshot)
+        if account_id:
+            query = query.filter(QuotaSnapshot.account_id == account_id)
+        rows = query.order_by(QuotaSnapshot.fetched_at.desc()).limit(MAX_SCAN_ROWS).all()
+
+        batches: dict[str, list[QuotaSnapshot]] = {}
+        stamps: dict[str, datetime] = {}
+        for row in rows:
+            stamp = stamps.get(row.account_id)
+            if stamp is None:
+                stamps[row.account_id] = row.fetched_at
+                batches[row.account_id] = [row]
+            elif row.fetched_at == stamp:
+                batches[row.account_id].append(row)
+
+        return [
+            {
+                "account_id": aid,
+                "fetched_at": stamps[aid],
+                "remaining_total": _sum_remaining(batches[aid]),
+                "snapshots": batches[aid],
+            }
+            for aid in batches
+        ]
+
+
+def _sum_remaining(rows: list[QuotaSnapshot]) -> float | None:
+    """仅在同一单位下求和；单位不一致或全为空时返回 None。"""
+    units = {row.unit for row in rows}
+    if len(units) != 1:
+        return None
+    values = [row.remaining for row in rows if row.remaining is not None]
+    if not values:
+        return None
+    return round(sum(values), 2)

@@ -37,6 +37,23 @@ class AccountService:
         account.credential_id = credential.id
 
     @staticmethod
+    def credential_payload(db: Session, account: Account) -> CredentialPayload | None:
+        """取出凭据明文，仅供服务层调用平台接口时使用。
+
+        接口层不得调用：读取侧只允许 `to_read()` 的摘要。密文损坏或密钥不匹配
+        时返回 None，由调用方按「凭据不可用，请重新登录」处理。
+        """
+        if not account.credential_id:
+            return None
+        credential = db.get(Credential, account.credential_id)
+        if not credential:
+            return None
+        try:
+            return credential_store.decode(credential.encrypted_data)
+        except (InvalidToken, ValueError):
+            return None
+
+    @staticmethod
     def _summary(encrypted: str | None) -> CredentialSummary | None:
         """摘要失败不阻断列表：密文损坏或密钥变更时返回 None，界面按未录入展示。"""
         if not encrypted:

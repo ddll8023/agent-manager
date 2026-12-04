@@ -11,8 +11,10 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api.accounts import router as accounts_router
+from .api.checkins import router as checkins_router
 from .api.logins import router as logins_router
 from .api.logs import router as logs_router
+from .api.quotas import router as quotas_router
 from .api.response import register_exception_handlers
 from .api.settings import router as settings_router
 from .core.config import settings
@@ -38,8 +40,10 @@ app.add_middleware(
 )
 
 app.include_router(accounts_router, prefix="/api/v1/accounts", tags=["accounts"])
+app.include_router(checkins_router, prefix="/api/v1/checkins", tags=["checkins"])
 app.include_router(logins_router, prefix="/api/v1/logins", tags=["logins"])
 app.include_router(logs_router, prefix="/api/v1/logs", tags=["logs"])
+app.include_router(quotas_router, prefix="/api/v1/quotas", tags=["quotas"])
 app.include_router(settings_router, prefix="/api/v1/settings", tags=["settings"])
 
 # 前端产物由后端托管，Electron 主窗口直接加载同源地址，避免 file:// 下的

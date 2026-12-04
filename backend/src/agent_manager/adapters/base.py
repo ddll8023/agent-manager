@@ -64,8 +64,11 @@ PLATFORMS: dict[str, PlatformSpec] = {
             PlatformCapability.QUOTA,
             PlatformCapability.CHECKIN,
         }),
-        # 额度与签到接口未实测，登录未做端到端回归，故无已验证项
-        verified_capabilities=frozenset(),
+        # 登录与额度接口已在本机实测通过；签到为声明能力，等实测领到额度后再补
+        verified_capabilities=frozenset({
+            PlatformCapability.LOGIN,
+            PlatformCapability.QUOTA,
+        }),
         login_url="https://www.workbuddy.cn",
     ),
     "TRAE": PlatformSpec(

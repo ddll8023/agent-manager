@@ -1,10 +1,10 @@
 # Agent Manager 开发设计文档
 
-V1.3 · 正式版
+V1.4 · 正式版
 
 | 项目属性 | 当前信息 |
 | --- | --- |
-| 文档版本 | V1.3 |
+| 文档版本 | V1.4 |
 | 文档状态 | 正式版，与实现同步维护 |
 | 创建日期 | 2026-12-03 |
 | 最后更新 | 2026-12-04 |
@@ -31,8 +31,8 @@ V1.3 · 正式版
 
 | 平台 | 优先级 | 当前状态 |
 | --- | --- | --- |
-| WorkBuddy | P0 | 账号与登录接入已实现；额度、签到未开始 |
-| TRAE Agent | P0 | 账号与登录接入已实现；额度、签到未开始 |
+| WorkBuddy | P0 | 账号与登录已接入；额度查询、签到状态已实测通过；签到领取已实现但未实测 |
+| TRAE Agent | P0 | 账号与登录接入已实现；额度、签到无适配器 |
 | ZCode / Qoder | P2 | 预留，未接入 |
 
 # 2. 开发进度
@@ -42,24 +42,24 @@ V1.3 · 正式版
 | 阶段 | 范围 | 状态 | 完成度 | 说明 |
 | --- | --- | --- | --- | --- |
 | Phase 1 基础框架 | Vue 3 + FastAPI 骨架、SQLite、前后端通信 | 已完成 | 100% | 六页路由、统一响应、错误出口、构建与接口实测 |
-| Phase 2 账号管理 | 增删改查、启用停用、凭据加密、有效性检测 | 进行中 | 约 85% | 仅账号有效性检测未实现，依赖平台接口 |
+| Phase 2 账号管理 | 增删改查、启用停用、凭据加密、有效性检测 | 进行中 | 约 85% | 仅账号有效性检测未实现；额度查询成功可作为间接信号，但没有专门的 `/accounts/verify` |
 | Phase 2.5 桌面外壳与登录 | Electron 主进程、便携数据目录、登录窗口、登录会话 | 已完成 | 100% | 登录窗口采集链路已落库；未做凭据有效性校验 |
-| Phase 3 数据地基 | 额度、签到、日志、设置四张表；适配器验证标记；日志与设置链路 | 已完成 | 100% | 表结构与接口就位；额度、签到无平台适配器，接口未开 |
-| Phase 3.1 WorkBuddy 适配 | 验证、额度、签到 | 未开始 | 0% | 阻塞于平台接口验证，无可测凭据 |
+| Phase 3 数据地基 | 额度、签到、日志、设置四张表；适配器验证标记；日志与设置链路 | 已完成 | 100% | 表结构与接口就位 |
+| Phase 3.1 WorkBuddy 适配 | 验证、额度、签到 | 进行中 | 约 85% | 额度摘要与签到状态已实测；签到领取已实现、待首次执行确认；账号有效性检测未单列 |
 | Phase 4 TRAE 适配 | 版本确认、认证、额度、签到 | 未开始 | 0% | 站点与账号体系未确定 |
-| Phase 5 统一管理 | 首页汇总、批量刷新与签到、调度 | 未开始 | 约 15% | 首页仅做账号数据聚合；调度器未引入 |
+| Phase 5 统一管理 | 首页汇总、批量刷新与签到、调度 | 未开始 | 约 30% | 首页取本地额度快照与签到记录；批量与调度未做 |
 | Phase 6 完善发布 | 备份恢复、异常处理、安全检查、测试、启动与打包 | 部分完成 | 约 50% | 启动脚本、PyInstaller、便携 zip、应用图标已就绪；备份、安全检查、自动化测试未做 |
 
 ## 2.2 模块状态
 
 | 模块 | 前端 | 后端 | 状态 | 说明 |
 | --- | --- | --- | --- | --- |
-| 首页总览 | 可用 | 无专用接口 | 部分可用 | 前端聚合账号接口；额度、签到显示「未接入」 |
+| 首页总览 | 可用 | 读三类本地接口 | 可用 | 账号、额度快照、签到记录均在前端聚合；首页不调用平台接口 |
 | 账号管理 | 可用 | 已实现 | 可用 | 增删改查、启用停用、备注、凭据加密；缺有效性检测 |
 | 登录与凭据采集 | 可用 | 已实现 | 可用 | WorkBuddy 走插件授权（同时拿到令牌与身份），TRAE 走窗口登录；`success` 不代表令牌可用 |
-| 额度管理 | 占位 | 无 | 未开始 | 表已建，无接口、无适配器 |
-| 签到管理 | 占位 | 无 | 未开始 | 表已建，无接口、无适配器、无调度 |
-| 操作日志 | 可用 | 已实现 | 可用 | 账号、登录、设置三类操作自动写入；分页、筛选、详情 |
+| 额度管理 | 可用 | 已实现 | 可用（WorkBuddy） | 查询平台额度并按分组落快照；TRAE 无适配器 |
+| 签到管理 | 可用 | 已实现 | 部分可用 | 状态查询已实测；单账号签到已实现未实测；无批量、无调度 |
+| 操作日志 | 可用 | 已实现 | 可用 | 账号、登录、设置、额度刷新、签到五类操作自动写入 |
 | 系统设置 | 可用 | 已实现 | 可用 | 登录会话有效期一项真实生效；运行信息只读展示 |
 
 ## 2.3 已验证链路
@@ -74,13 +74,16 @@ V1.3 · 正式版
 6. 建号流程：只传 `platform` 可建号，名称按 `平台-序号` 生成、标识为空；`/accounts/update` 不再接受 `account_identifier`；名称传空串返回 400。
 7. 身份识别（external 通道）：`/logins/submit` 带 `identity` 时按 邮箱 → 用户名 → uid 取第一个通过校验的值回填标识，已有标识不覆盖。
 8. WorkBuddy 插件授权（实测通过）：`POST /v2/plugin/auth/state?platform=workbuddy` 返回 `state` + 登录页（需补 `version` 与 `loginSessionId`，且必须用系统浏览器打开，内嵌窗口 UA 会被判非受信）；`GET /v2/plugin/auth/token?state=` 换 token（未完成返回业务码 11217）；`GET /v2/plugin/login/account?state=` 取 `nickname` / `phoneNumber` / `uid`。账号标识按 `nickname → phoneNumber → uid` 回填。
+9. WorkBuddy 额度（实测通过）：`POST /billing/meter/get-user-resource-summary` 返回 `CreditGroups` 四类分组（`plan_base` / `plan_bonus` / `addon` / `benefit`）与 `TotalCredits`；落库为四行快照，同单位求和与 `TotalCredits` 一致（实测 1266.51）。
+10. WorkBuddy 签到状态（实测通过）：`POST /v2/billing/meter/checkin-activity-status` 返回 `active`、`today_checked_in`、`streak_days`、`daily_credit`、`total_credits`、`week_progress` 等活动字段。
+11. 签到领取（未实测）：`POST /v2/billing/meter/daily-checkin` 已实现，业务码 1001 / 1002 / 1003 分别映射为已签到 / 不满足条件 / 未开放；首次真实执行后补入 `verified_capabilities`。
 
 ## 2.4 未开始与阻塞
 
-- 额度、签到有表无接口：缺平台适配器，`verified_capabilities` 为空，接口不开放。
-- 无调度器（APScheduler 未引入），自动签到与定时刷新无法落地。
-- 账号有效性检测依赖平台接口，未实现。
-- 平台适配器目录（`adapters/workbuddy`、`adapters/trae`）尚不存在，仅 `base.py` 的平台声明。
+- 签到领取接口未实测：代码与界面已就绪，界面标注「未实测」，首次点击即为验证动作。
+- 无批量刷新与批量签到；无调度器（APScheduler 未引入），自动签到与定时刷新无法落地。
+- 账号有效性检测仍无独立接口；额度查询失败只能说明「这次调用不通」，不能区分凭据失效与平台异常。
+- TRAE 无额度、签到适配器；其 external 通道的 Cookie 身份识别仍未生效。
 - 备份、恢复、代码签名、自动化测试未开始。
 
 # 3. 系统设计
@@ -94,7 +97,7 @@ V1.3 · 正式版
 | 后端 | Python + FastAPI + SQLAlchemy | 已使用 |
 | 数据库 | SQLite，启动时 `create_all` 建表，无迁移链 | 已使用 |
 | 凭据加密 | cryptography（Fernet） | 已使用 |
-| 平台调用 | HTTPX | 未引入，Phase 3 加入 |
+| 平台调用 | 标准库 urllib（`adapters/workbuddy/{oauth,billing}.py`） | 已使用，未引入 HTTPX |
 | 调度 | APScheduler | 未引入，Phase 5 加入 |
 | 后端打包 | PyInstaller onedir | 已使用 |
 | 桌面打包 | electron-builder，免安装 zip | 已使用 |
@@ -118,11 +121,15 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 
 `manual` 与 `cookie` 两种人工通道均已停用：账号表单不接收凭据，登录弹窗也不再提供 Cookie 粘贴。当前 `LoginMode` 为 `oauth`（WorkBuddy 插件授权）与 `external`（TRAE 窗口登录），`/logins/start` 传入平台未声明的方式直接 422；`LoginRead.mode` 按字符串返回，用于读回历史记录的 `manual` / `cookie` 取值。
 
-`capabilities` 只表示「平台自身具备什么」，来自产品文档与站点观察；`verified_capabilities` 表示「本机实测通过什么」，当前两个平台均为空集。两者必须分开读：把声明当实现用，界面就会渲染出必然失败的按钮。额度与签到在适配器落地并实测通过前，按不具备处理，`/accounts/platforms` 的 `verified_capabilities` 是唯一判断依据。
+`capabilities` 只表示「平台自身具备什么」，来自产品文档与站点观察；`verified_capabilities` 表示「本机实测通过什么」。当前 WorkBuddy 为 `login` + `quota`，签到领取待实测；TRAE 仍为空集。两者必须分开读：把声明当实现用，界面就会渲染出必然失败的按钮。
+
+额度与签到的实现集中在 `adapters/workbuddy/billing.py`，与 `oauth.py` 分开：授权是登录链路，额度与签到是凭据使用链路，失败处理与错误码完全不同。平台路径前缀不一致——额度摘要在 `/billing/meter/...`，签到在 `/v2/billing/meter/...`，实测给额度路径加 `/v2` 返回 404，改动前必须逐条复测。
+
+签到的「状态查询」与「领取」按两个判定处理：状态查询已实测，界面照常渲染状态；领取未实测时界面仍允许点击，但标注「未实测」，且 `CheckinStatusRead.claim_verified` 明确下发该状态。理由是若要求先验证再允许调用，领取入口会被自己锁死——领取是唯一能产出验证结果的动作。无适配器的平台（当前 TRAE）仍在服务层拒绝，不进入这条路径。
 
 ## 3.4 前端信息架构
 
-六条路由：`/dashboard`、`/accounts`、`/quotas`、`/checkins`、`/logs`、`/settings`。首页、账号、日志、设置四页可用；额度、签到两页复用占位组件并标注所属阶段。
+六条路由：`/dashboard`、`/accounts`、`/quotas`、`/checkins`、`/logs`、`/settings`，当前全部可用。首页只读本地数据（账号、额度快照、签到记录），额度页与签到页各自承担平台查询：额度页打开读本地快照、点刷新才请求平台；签到页打开即实时查询状态。
 
 # 4. 数据模型
 
@@ -187,6 +194,8 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 3. 操作日志与主操作同事务写入，主操作回滚时日志一并回滚；`message` 不写凭据内容，且截断到 500 字。
 4. `settings` 只登记有消费者的配置项，当前仅 `login_session_ttl_minutes`（登录会话有效期，整数 1–1440，默认 10）。未登记的键在保存时直接 400，界面因此不会出现改了也不生效的开关。
 
+写入方与读取方：额度快照由 `QuotaService.refresh` 一次写入同一 `fetched_at` 的多行（平台每个 `CreditGroups` 一行，`quota_type` 存分组标识）；签到记录由 `CheckinService.claim` 每次尝试写一行。签到状态是实时查询结果，刻意不落库——落库只会得到过期结论，需要历史时看 `checkin_records`。`quota_snapshots.expires_at` 当前留空：额度摘要接口不返回到期时间。
+
 # 5. 接口
 
 统一前缀 `/api/v1`，全部 POST，账号与会话标识走查询参数，响应统一为 `{code, message, data}`，HTTP 状态码保持语义值。未登记平台的账号创建直接 400。
@@ -211,15 +220,21 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 | POST | /logs/detail | 单条日志详情 |
 | POST | /settings/list | 配置项与本地运行信息 |
 | POST | /settings/save | 按 key 保存配置，返回完整列表 |
+| POST | /quotas/list | 按账号返回最新一批额度快照，只读本地；不传 `account_id` 为全部 |
+| POST | /quotas/refresh | 真实查询平台额度并写入快照，返回本次分组 |
+| POST | /checkins/overview | 全部账号的今日签到状态，单账号失败写在各自 `error` |
+| POST | /checkins/status | 单账号签到状态 |
+| POST | /checkins/claim | 执行签到并落尝试记录 |
+| POST | /checkins/records | 签到历史分页，筛选条件走请求体 |
 
 ## 5.2 待实现
 
 | 分组 | 接口 | 依赖 |
 | --- | --- | --- |
-| 首页 | /dashboard/summary、/dashboard/accounts | 额度与签到数据 |
-| 账号 | /accounts/verify | 平台接口 |
-| 额度 | /quotas、/accounts/{id}/quota、/accounts/{id}/quota/refresh、/quotas/refresh、/accounts/{id}/quota/history | 平台适配器、quota_snapshots、HTTPX |
-| 签到 | /checkins、/accounts/{id}/checkin、/checkins/batch、/checkins/history、/checkins/settings、/checkins/settings/save | 平台适配器、checkin_records、调度 |
+| 首页 | /dashboard/summary | 可选的本地聚合接口；当前由前端读三类接口聚合 |
+| 账号 | /accounts/verify | 平台接口与状态流转 |
+| 额度 | /quotas/history | 额度历史曲线 |
+| 签到 | /checkins/batch、/checkins/settings、/checkins/settings/save | 批量执行与调度器 |
 
 # 6. 安全
 
@@ -252,10 +267,10 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 | 2 | 添加多个平台账号 | P0 | 已达成 |
 | 3 | 编辑和删除账号 | P0 | 已达成 |
 | 4 | 账号凭据安全存储 | P0 | 已达成 |
-| 5 | 查询 WorkBuddy 额度 | P0 | 未达成 |
+| 5 | 查询 WorkBuddy 额度 | P0 | 已达成（实测 4 个分组） |
 | 6 | 查询 TRAE 额度 | P0 | 未达成 |
-| 7 | 查看今日签到状态 | P0 | 未达成 |
-| 8 | 支持平台的手动签到 | P0 | 未达成 |
+| 7 | 查看今日签到状态 | P0 | 已达成（WorkBuddy 实测） |
+| 8 | 支持平台的手动签到 | P0 | 部分达成：已实现，领取接口未实测 |
 | 9 | 批量签到 | P1 | 未达成 |
 | 10 | 自动签到 | P1 | 未达成 |
 | 11 | 额度历史 | P1 | 未达成 |
@@ -268,7 +283,7 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 
 # 9. 风险与待确认
 
-1. **平台接口是最大风险**。WorkBuddy 与 TRAE 的额度、签到接口均未验证，不能依据开源项目实现认定可用。WorkBuddy 桌面端登录态为静态加密，无法离线读取 token，只能以会话 Cookie 调接口，需实测。
+1. **平台接口是最大风险**。WorkBuddy 的额度摘要与签到状态已实测通过，但两者都是官方插件通道而非公开 API，第三方复用存在条款与稳定性风险；签到领取尚未实测。TRAE 的额度、签到仍未验证，不能依据开源项目实现认定可用。
 2. **TRAE 版本与站点未定**，账号体系与签到入口依赖产品版本确认。
 3. **凭据可用性未校验**。登录成功仅代表 Cookie 已保存；失效只能在调用平台接口时暴露，届时需补充 `/accounts/verify` 与状态流转。
 4. **无自动化测试**，Phase 3 起接口复杂度上升，回归依赖手工验证。
@@ -278,6 +293,7 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
+| V1.4 | 2026-12-04 | Phase 3.1 WorkBuddy 适配：`adapters/workbuddy/billing.py` 接入额度摘要、签到状态、签到领取三条接口（路径前缀不同，额度不带 `/v2`）；新增 `/quotas/{list,refresh}`、`/checkins/{overview,status,claim,records}` 六个接口与两张前端页面（额度卡片、签到状态与历史）；`verified_capabilities` 补入 `login`、`quota`；签到「状态查询已验证 / 领取未实测」用 `claim_verified` 区分；首页改读本地额度快照与签到记录，不再显示「未接入」；操作日志新增 `quota.refresh`、`checkin.claim` |
 | V1.2 | 2026-12-04 | Phase 3 数据地基：新增 quota_snapshots、checkin_records、operation_logs、settings 四表；平台声明拆出 `verified_capabilities`；操作日志与系统设置两条链路打通（含前端页面）；登录会话有效期改为读设置；停用 manual 与 cookie 两种人工凭据通道，账号接口不再接收 `credential`，登录仅保留桌面窗口；建号只需平台，名称与标识改为登录后补填；登录窗口增加页面内身份探测 |
 | V1.3 | 2026-12-04 | WorkBuddy 登录改为插件授权（OAuth）：一条通道同时取得令牌与账号身份，标识按 `nickname → phoneNumber → uid` 回填；凭据新增 `kind=oauth` 与 `OAuthTokens`；`login_sessions` 增加 `oauth_state` 并引入启动时幂等补列 |
 | V1.1 | 2026-12-04 | 转为正式版：删除初稿的探索性内容与重复章节，聚焦实现与进度；补充 `login_sessions`、`/logins` 接口、桌面外壳、打包与图标、验收与测试现状 |

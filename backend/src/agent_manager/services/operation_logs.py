@@ -27,6 +27,8 @@ OPERATIONS: dict[str, str] = {
     "login.fail": "登录失败",
     "login.cancel": "取消登录",
     "setting.update": "修改设置",
+    "quota.refresh": "刷新额度",
+    "checkin.claim": "签到",
 }
 
 MAX_PAGE_SIZE = 100
