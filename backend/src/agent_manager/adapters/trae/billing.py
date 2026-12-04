@@ -21,9 +21,13 @@ TRAE 额度与签到接口客户端。
 
 同 WorkBuddy 一样不引入 HTTP 客户端依赖。
 """
+import base64
+import hashlib
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
+import uuid
 
 from ..base import (
     BillingError,
@@ -40,11 +44,21 @@ CHECKIN_STATUS_URL = "https://api.trae.cn/trae/api/v2/ug/checkin_credits/status"
 CHECKIN_CLAIM_URL = "https://api.trae.cn/trae/api/v2/ug/checkin_credits/claim"
 
 TIMEOUT = 20
-# 站点按 UA 与 Referer 区分来源；标准库默认 UA 会被拒
-USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Trae/1.107.1 Chrome/124.0.0.0 Safari/537.36"
-)
+# 站点按 UA 与客户端头区分来源；标准库默认 UA 会被拒。
+# 这里用桌面客户端形态而不是浏览器形态：签到是写操作，按客户端声明身份更稳。
+USER_AGENT = "Trae CN/3.4.3"
+APP_ID = "6eefa01c-1036-4c7e-9ca5-d891f63bfcd8"
+PLUGIN_CHANNEL = "icube-ai"
+IDE_VERSION_CODE = "20260212"
+# 领取接口的来源标识：国内版 1、国际版 2。缺该字段时平台报
+# 「The submitted order parameters are incorrect」，看起来像参数校验失败，
+# 实际是请求体为空；这不是可以靠重试解决的错误。
+REQ_SOURCE_CN = 1
+
+# 领取接口会校验设备身份，额度与状态接口不校验。设备标识由 uid 稳定派生，
+# 同一账号每次得到相同值——随机机器码会触发设备不一致风控。
+DEVICE_BRAND = "Default string"
+DEVICE_OS_VERSION = "Windows 11 Pro"
 
 
 def fetch_quota(access_token: str, uid: str = "", domain: str | None = None) -> QuotaSummary:
@@ -100,21 +114,47 @@ def fetch_checkin_status(access_token: str, uid: str = "", domain: str | None = 
 
 
 def claim_checkin(access_token: str, uid: str = "", domain: str | None = None) -> CheckinResult:
-    """执行签到。已签到按结果返回而不是抛错，调用方需要据此更新界面状态。"""
-    data = _request("POST", CHECKIN_CLAIM_URL, access_token, "签到接口", body=b"{}")
-    code = int(data.get("code") or 0)
-    message = str(data.get("message") or data.get("msg") or "")
-    credit = _num(data.get("credits")) or _num(data.get("extra_credits"))
+    """执行签到。
 
-    if code == 0:
-        # 领取接口在「今天已领过」时也可能返回 200 + code 0，靠这两个标记区分
-        already = bool(data.get("already") or data.get("checked_in") or data.get("did_checked_in"))
+    平台不直接返回「是否生效」，只在领取后更新状态：因此先查一次状态、领取、
+    再查一次，用 `checked_in` 与积分差额共同判定。只看领取接口的 HTTP 200 会
+    把「已受理但未到账」当成功。已签到按结果返回而不是抛错，调用方需要据此
+    更新界面状态。
+    """
+    before = _request("GET", CHECKIN_STATUS_URL, access_token, "签到状态接口")
+    before_credits = _num(before.get("credits")) or 0.0
+    if before.get("checked_in") or before.get("did_checked_in"):
+        return CheckinResult(outcome="already", message="今日已签到")
+
+    # 领取要校验设备身份；uid 以令牌自带的 data.id 为准，凭据里的
+    # platform_uid 可能为空（登录时身份未识别）
+    device_uid = uid or _uid_from_token(access_token)
+    raw = _request(
+        "POST",
+        CHECKIN_CLAIM_URL,
+        access_token,
+        "签到接口",
+        body=json.dumps({"req_source": REQ_SOURCE_CN}).encode(),
+        device_uid=device_uid,
+    )
+
+    after = _request("GET", CHECKIN_STATUS_URL, access_token, "签到状态接口")
+    checked_in = bool(after.get("checked_in") or after.get("did_checked_in"))
+    code = raw.get("code")
+    if checked_in and code in (0, None):
+        # 状态接口的 credits 是「今日可得」而不是余额，签到后不会翻倍，
+        # 所以奖励取签到前的值；用差值会得到 0，把真实到账记成「未获得」。
         return CheckinResult(
-            outcome="already" if already else "success",
-            credit=None if already else credit,
-            message=message or ("今日已签到" if already else "签到成功"),
+            outcome="success",
+            credit=before_credits or None,
+            message=str(raw.get("message") or "签到成功"),
         )
-    raise BillingError(message or f"签到接口业务码 {code}", status=code)
+    # 错误文案取领取接口的 message：状态接口的 message 恒为 "success"，
+    # 用它兜底会把失败显示成 success
+    raise BillingError(
+        str(raw.get("message") or "签到未生效"),
+        status=code if isinstance(code, int) else 502,
+    )
 
 
 def _request(
@@ -123,22 +163,29 @@ def _request(
     access_token: str,
     label: str,
     body: bytes | None = None,
+    device_uid: str = "",
 ) -> dict:
     """发请求并解包 JSON。HTTP 401/403 统一映射为「令牌失效」。"""
     if not access_token:
         raise BillingError("账号没有可用令牌，请重新登录", status=401)
 
-    request = urllib.request.Request(
-        url,
-        method=method,
-        data=body,
-        headers={
-            "Accept": "application/json, text/plain, */*",
-            "Content-Type": "application/json",
-            "User-Agent": USER_AGENT,
-            "Authorization": f"Cloud-IDE-JWT {access_token}",
-        },
-    )
+    headers = {
+        "Accept": "application/json, text/plain, */*",
+        "Content-Type": "application/json",
+        "User-Agent": USER_AGENT,
+        "Authorization": f"Cloud-IDE-JWT {access_token}",
+        # 客户端身份三件套：平台据此判断调用方是否受支持客户端，
+        # 与鉴权无关，但缺失时写操作会被拒
+        "X-App-Id": APP_ID,
+        "x-plugin-channel": PLUGIN_CHANNEL,
+        "x-ide-version-code": IDE_VERSION_CODE,
+        "x-ide-token": access_token,
+        "X-Request-Id": str(uuid.uuid4()),
+    }
+    if device_uid:
+        headers.update(_device_headers(device_uid))
+
+    request = urllib.request.Request(url, method=method, data=body, headers=headers)
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
             raw = response.read().decode("utf-8", "replace")
@@ -177,3 +224,38 @@ def _is_paid(data: dict, pack: dict) -> bool:
         if amount:
             return True
     return False
+
+
+def _uid_from_token(access_token: str) -> str:
+    """从 JWT payload 的 `data.id` 取账号 uid；解不出返回空串。
+
+    设备头由 uid 派生，凭据里的 `platform_uid` 可能为空，因此以令牌自带的
+    uid 为准。只读取 `data.id`，不解析也不信任其它字段。
+    """
+    try:
+        segment = access_token.split(".")[1]
+        segment += "=" * (-len(segment) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(segment))
+        data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+        return str(data.get("id") or "")
+    except Exception:
+        return ""
+
+
+def _device_headers(uid: str) -> dict[str, str]:
+    """按 uid 稳定派生设备头，取值与桌面客户端同形。
+
+    机型与系统版本用固定值：服务端校验的是「同一账号始终同一台设备」，
+    而不是真的去核对本机硬件；随机值反而会被判为设备漂移。
+    """
+    machine_id = hashlib.sha256(f"trae-machine:{uid}".encode()).hexdigest()
+    device_id = uid if uid.isdigit() else hashlib.sha256(f"trae-device:{uid}".encode()).hexdigest()[:19]
+    return {
+        "X-Uid": uid,
+        "X-Device-Id": device_id,
+        "X-Machine-Id": machine_id,
+        "X-Device-Type": "windows",
+        "X-Device-Cpu": "Intel",
+        "X-Device-Brand": urllib.parse.quote(DEVICE_BRAND),
+        "X-Os-Version": urllib.parse.quote(DEVICE_OS_VERSION),
+    }

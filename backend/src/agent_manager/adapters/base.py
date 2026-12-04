@@ -82,10 +82,11 @@ PLATFORMS: dict[str, PlatformSpec] = {
             PlatformCapability.QUOTA,
             PlatformCapability.CHECKIN,
         }),
-        # 额度与签到状态已在本机实测（2026-12-04，仅带 Cloud-IDE-JWT 即可）；
-        # 签到领取尚未真实调用，故未列入——界面按「未实测」标注后允许尝试
+        # 三项均在本机实测（2026-12-04）：额度与状态只带 Cloud-IDE-JWT，
+        # 领取另需按 uid 派生的设备头与 req_source
         verified_capabilities=frozenset({
             PlatformCapability.QUOTA,
+            PlatformCapability.CHECKIN,
         }),
         login_url="https://www.trae.cn",
     ),

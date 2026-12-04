@@ -135,6 +135,28 @@ TRAE 没有 WorkBuddy 那样的插件授权接口，也不像 TRAE 早期社区�
 
 `enable` → `active`，`checked_in || did_checked_in` → 已签，`credits` → 今日可得。平台不返回连续天数与签到累计，字段留空而不是拿额度余额顶替。`week_progress` 为空数组，界面据此隐藏本周进度。
 
+`credits` 不是余额：签到后不会翻倍（实测签到前后都是 100），真实到账体现在额度接口的 `total_balance`（1220.22 → 1320.22）。所以奖励取签到前的 `credits`，用前后差值会得到 0。
+
+### 领取为什么要设备头
+
+领取接口与额度、状态接口的校验强度不同：
+
+| 接口 | 只带 JWT | 备注 |
+| --- | --- | --- |
+| 额度 | 可用 | — |
+| 签到状态 | 可用 | — |
+| 签到领取 | **不可用** | 返回业务码 9004「订单参数不正确」 |
+
+领取必须同时满足三条，缺任一条都报 9004：
+
+1. 请求体 `{"req_source": 1}`（国内版；国际版为 2），不能发空对象；
+2. 客户端身份头 `X-App-Id` / `x-plugin-channel` / `x-ide-version-code` / `x-ide-token`；
+3. 设备头 `X-Uid` / `X-Device-Id` / `X-Machine-Id` / `X-Device-Type`，其中 machine id 为 `sha256("trae-machine:<uid>")`，device id 直接用 uid（19 位数字）。
+
+uid 从令牌 payload 的 `data.id` 取，不依赖凭据里的 `platform_uid`——登录时身份识别可能没命中，但令牌里一定有。
+
+三条件里最容易漏的是 `req_source`：报错文案是「The submitted order parameters are incorrect. Please try placing the order again」，字面像订单参数，实际是请求体为空，不会通过重试恢复。
+
 ## 凭据取用
 
 平台调用需要 `access_token`、`platform_uid`、`domain` 三项，统一走 `AccountService.credential_payload(db, account)`：
