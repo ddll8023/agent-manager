@@ -44,7 +44,9 @@ curl -s -o nul "http://127.0.0.1:%FRONTEND_PORT%/"
 if not errorlevel 1 goto vite_ready
 set /a TRIES+=1
 if %TRIES% GEQ %READY_TIMEOUT% goto vite_timeout
-timeout /t 1 /nobreak >nul
+rem ping instead of timeout: timeout.exe refuses to run when stdin is redirected,
+rem which is the case when this script is launched from a pipe or agent terminal.
+"%SystemRoot%\System32\ping.exe" -n 2 127.0.0.1 >nul
 goto wait_ready
 
 :vite_timeout
@@ -56,11 +58,15 @@ exit /b 1
 :vite_ready
 echo [info] building main process and launching Electron
 call npm run build:electron
+rem Clear ELECTRON_RUN_AS_NODE: when set, electron.exe runs the entry as plain Node
+rem and the main process has no app object, failing on the first app.isPackaged.
+set "ELECTRON_RUN_AS_NODE="
 call npx electron .
 call :stop_vite
 popd
 exit /b 0
 
 :stop_vite
-taskkill /FI "WINDOWTITLE eq agent-manager-vite*" /T /F >nul 2>nul
+rem Vite is started with /b and has no window title, so match its listener PID instead.
+for /f "tokens=5" %%P in ('netstat -ano ^| findstr /R /C:":%FRONTEND_PORT% .*LISTENING"') do taskkill /PID %%P /T /F >nul 2>nul
 exit /b 0

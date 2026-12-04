@@ -4,7 +4,7 @@
   "main": "electron-dist/main.js",
   "scripts": {
     "dev": "vite",
-    "dev:electron": "npm run build:electron && electron .",
+    "dev:electron": "npm run build:electron && node electron-dist/launch.js",
     "build:web": "vue-tsc --noEmit && vite build",
     "build:electron": "tsc -p electron/tsconfig.json",
     "build": "npm run build:web && npm run build:electron",
@@ -34,6 +34,7 @@
     },
     "files": [
       "electron-dist/**/*",
+      "!electron-dist/launch.js",
       "package.json"
     ],
     "extraResources": [

@@ -68,7 +68,10 @@ export async function startBackend(dataDir: string, frontendDist: string): Promi
   }
 
   if (app.isPackaged) {
-    const binary = path.join(process.resourcesPath, 'backend', 'agent-manager-backend');
+    // PyInstaller 在 Windows 上产出 .exe，其余平台无扩展名；按平台取实际文件名。
+    const binaryName =
+      process.platform === 'win32' ? 'agent-manager-backend.exe' : 'agent-manager-backend';
+    const binary = path.join(process.resourcesPath, 'backend', binaryName);
     if (!fs.existsSync(binary)) {
       throw new Error(`缺少后端可执行文件：${binary}`);
     }

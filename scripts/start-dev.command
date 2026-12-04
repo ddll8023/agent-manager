@@ -50,6 +50,14 @@ info "启动前端开发服务器 http://127.0.0.1:$FRONTEND_PORT"
 ) &
 VITE_PID=$!
 
+# 关闭主窗口或异常退出时回收 Vite；npm 未把信号传给子进程时按端口兜底
+cleanup_vite() {
+  kill "$VITE_PID" 2>/dev/null || true
+  holder="$(lsof -nP -iTCP:"$FRONTEND_PORT" -sTCP:LISTEN -t 2>/dev/null | head -1 || true)"
+  [[ -z "$holder" ]] || kill "$holder" 2>/dev/null || true
+}
+trap cleanup_vite EXIT
+
 ready=0
 for _ in $(seq 1 "$READY_TIMEOUT"); do
   if curl -sf "http://127.0.0.1:$FRONTEND_PORT/" >/dev/null 2>&1; then
