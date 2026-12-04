@@ -1,9 +1,10 @@
 <!--
   额度管理：按账号展示最新一批额度快照。
 
-  页面打开只读本地快照（/quotas/list），不触发平台请求；「刷新」才真实查询平台
-  并写入新快照。分组明细照平台原始结构展示，不合并成单一总数：套餐基础、
-  赠送、购买、奖励的可用性与期限各不相同，合并会掩盖差异。
+  页面打开只读本地快照（/quotas/list），不触发平台请求；只有单账号的「刷新」
+  才会真实查询该账号平台额度并写入快照——不提供一键批量刷新，避免一次点击对
+  多个平台连续发起请求。分组明细照平台原始结构展示，不合并成单一总数：
+  套餐基础、赠送、购买、奖励的可用性与期限各不相同，合并会掩盖差异。
 -->
 <template>
   <div class="quotas">
@@ -11,17 +12,10 @@
       <h2>额度管理</h2>
       <span class="note">{{ cards.length }} 个账号</span>
       <button class="am-btn" :disabled="loading" @click="load">刷新列表</button>
-      <button
-        class="am-btn am-btn--primary"
-        :disabled="refreshingAll || !cards.length"
-        @click="refreshAll"
-      >
-        {{ refreshingAll ? `查询中 ${progress}/${cards.length}` : '全部刷新' }}
-      </button>
     </div>
 
     <p class="hint">
-      「全部刷新」依次真实查询各平台额度并保存快照；打开页面本身不发平台请求。
+      各账号的「刷新」会真实查询该平台额度并保存快照；打开页面本身不发平台请求。
       平台未返回的数值显示为「—」，不按 0 处理。
     </p>
 
@@ -118,8 +112,6 @@ const error = ref('');
 
 /** 正在查询的账号 id，锁单卡按钮避免重复点击。 */
 const refreshing = reactive(new Set<string>());
-const refreshingAll = ref(false);
-const progress = ref(0);
 
 /** 账号与快照按 id 对齐；没有快照的账号也要出现，否则「没查过」会被误读为「没有账号」。 */
 const cards = computed<QuotaCard[]>(() => {
@@ -164,27 +156,6 @@ async function refreshOne(account: Account): Promise<void> {
   }
 }
 
-/** 全部刷新：串行执行，避免并发打平台触发频率限制。 */
-async function refreshAll(): Promise<void> {
-  refreshingAll.value = true;
-  progress.value = 0;
-  let failed = 0;
-  for (const card of cards.value) {
-    progress.value += 1;
-    try {
-      await refreshQuota(card.account.id);
-    } catch (err) {
-      failed += 1;
-      ElMessage.error(`「${card.account.name}」：${(err as Error).message}`);
-    }
-  }
-  await load();
-  refreshingAll.value = false;
-  if (!failed) {
-    ElMessage.success(`已刷新 ${cards.value.length} 个账号`);
-  }
-}
-
 /** 已用比例；总量为 0 或缺失时按 0 处理，避免除零与 NaN 宽度。 */
 function usedPercent(group: QuotaSnapshot): number {
   if (!group.total || group.remaining === null) {
@@ -220,10 +191,6 @@ function unitOf(quota: AccountQuota | null): string {
 .note {
   color: var(--am-text-3);
   font-size: 12px;
-}
-/* 主按钮靠右，避免两个按钮挤在一起 */
-.toolbar .am-btn--primary {
-  margin-left: auto;
 }
 .hint {
   margin: 0;

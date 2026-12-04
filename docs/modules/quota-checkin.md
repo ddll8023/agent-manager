@@ -60,8 +60,8 @@
 
 ### 刷新策略
 
-- 页面打开不发平台请求，只有点「刷新」或「全部刷新」才调用。
-- 「全部刷新」串行执行。并发打平台会触发频率限制，且额度接口没有幂等保证。
+- 页面打开不发平台请求，只有点卡片上的「刷新」才调用。
+- 不提供一键批量刷新：一次点击对多个账号连续打平台，会触发频率限制，且额度接口没有幂等保证。
 - 失败也要写一条 `quota.refresh` 失败日志并提交：额度为空时，日志是区分「没查」与「查了失败」的唯一依据。
 
 ## 签到
@@ -187,7 +187,7 @@ uid 从令牌 payload 的 `data.id` 取，不依赖凭据里的 `platform_uid`�
 
 | 页面 | 数据来源 | 关键行为 |
 | --- | --- | --- |
-| `pages/quotas/QuotasView.vue` | `/accounts/list` + `/quotas/list` | 打开只读本地；单卡刷新与「全部刷新」才打平台；分组进度条按 `used/total` 计算 |
+| `pages/quotas/QuotasView.vue` | `/accounts/list` + `/quotas/list` | 打开只读本地；只有单卡刷新才打平台；分组进度条按 `used/total` 计算 |
 | `pages/checkins/CheckinsView.vue` | `/accounts/list` + `/checkins/overview` + `/checkins/records` | 打开即查平台状态；单账号签到；历史分页；`claim_verified` 为假时标注「未实测」 |
 | `pages/dashboard/DashboardView.vue` | 三个本地接口 | 首页不发平台请求；签到状态由最近 50 条记录推导，只认当天 `success` / `already_checked` |
 

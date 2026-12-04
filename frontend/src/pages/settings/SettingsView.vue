@@ -1,6 +1,6 @@
 <!--
   系统设置：只展示真正有消费者的配置项与本地运行信息。
-  未接入的能力（调度、备份）以说明形式列出，不给开关——改了不生效的开关比缺失更糟。
+  未接入的能力（备份）以说明形式列出，不给开关——改了不生效的开关比缺失更糟。
 -->
 <template>
   <div class="settings">
@@ -87,10 +87,10 @@
     <section class="panel am-card">
       <header class="panel-head">
         <h3>未接入的能力</h3>
-        <span class="am-tag am-tag--mute">Phase 5–6</span>
+        <span class="am-tag am-tag--mute">Phase 6</span>
       </header>
       <ul class="pending">
-        <li>自动签到与定时刷新：调度器未引入，暂不提供开关。</li>
+        <li>自动签到与定时刷新：不做，本工具定位为手动操作。</li>
         <li>数据备份与恢复：暂无导出入口，需手工复制数据目录。</li>
         <li>本地服务端口：固定 8307，由桌面外壳与后端共同约定。</li>
       </ul>

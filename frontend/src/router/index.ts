@@ -35,7 +35,7 @@ const router = createRouter({
           path: 'checkins',
           name: 'checkins',
           component: () => import('../pages/checkins/CheckinsView.vue'),
-          meta: { title: '签到管理', desc: '签到状态与自动签到' },
+          meta: { title: '签到管理', desc: '签到状态与手动签到' },
         },
         {
           path: 'logs',
@@ -47,7 +47,7 @@ const router = createRouter({
           path: 'settings',
           name: 'settings',
           component: () => import('../pages/settings/SettingsView.vue'),
-          meta: { title: '系统设置', desc: '调度、备份与本地服务' },
+          meta: { title: '系统设置', desc: '备份与本地服务' },
         },
       ],
     },
