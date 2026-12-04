@@ -23,6 +23,7 @@ from ..models.login_session import LoginSession
 from ..schemas.credential import CredentialKind, CredentialPayload
 from ..schemas.logins import LoginCookieSubmit, LoginFailure, LoginStart, LoginStatus
 from .accounts import AccountService
+from .identity import resolve as resolve_identity
 from .operation_logs import OperationLogService
 from .settings import SettingsService
 
@@ -90,14 +91,19 @@ class LoginService:
         AccountService.save_credential(
             db, account, CredentialPayload(kind=CredentialKind.COOKIE, cookies=cookies)
         )
+
+        # 账号标识为空时用探测结果补上；用户填过的值不被平台返回值覆盖
+        resolved = resolve_identity(payload.identity)
+        identified = bool(resolved) and not (account.account_identifier or "").strip()
+        if identified:
+            account.account_identifier = resolved.value
+
         session.status = LoginStatus.SUCCESS.value
         session.message = "凭据已保存，尚未校验"
-        OperationLogService.record(
-            db,
-            "login.submit",
-            account_id=account.id,
-            message=f"凭据已保存（{len(cookies)} 项 Cookie），尚未校验",
-        )
+        detail = f"凭据已保存（{len(cookies)} 项 Cookie），尚未校验"
+        if identified:
+            detail += f"；账号标识已自动识别（来源 {resolved.kind}）"
+        OperationLogService.record(db, "login.submit", account_id=account.id, message=detail)
         db.commit()
         db.refresh(session)
         return session

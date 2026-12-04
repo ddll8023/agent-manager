@@ -39,6 +39,25 @@
 
 `LoginMode` 只保留 `external`，`/logins/start` 传其他值会被 422 拒绝；`LoginRead.mode` 是字符串，用于读回历史记录的 `manual` / `cookie`。
 
+## 身份探测
+
+登录窗口命中会话 Cookie 后、回调 `/logins/submit` 之前，会在窗口内跑一次探测（`frontend/electron/identity-probe.ts`），把可读的邮箱 / 用户名 / uid 一起回传，用于自动回填账号标识。
+
+探测只读页面自身可访问的数据，按可靠性递减：
+
+| 顺序 | 来源 | 命中键 |
+| --- | --- | --- |
+| 1 | localStorage / sessionStorage 的 JSON 字段 | `email` / `mail` / `username` / `nickname` / `displayName` / `uid` / `sub` |
+| 2 | 存储值里的邮箱 | 任意字符串按邮箱正则匹配 |
+| 3 | 页面标题与可见文本 | 邮箱正则 |
+| 4 | `document.cookie` | 邮箱正则 |
+
+只回传命中的候选，不回传原始存储内容。页面文本与 cookie 放在最后，因为客服邮箱、页脚邮箱都在那里，误命中概率最高。
+
+服务端 `services/identity.py` 做二次校验：优先邮箱（必须通过正则、长度 ≤100、排除 `noreply@` / `support@` 等系统信箱与 `example.com` 类保留域），其次用户名（≤64，含 `@` `/` `:` 的丢弃），最后 uid。**只在该账号标识为空时写入**，用户填过的值不会被平台返回值覆盖。
+
+探测失败不阻断登录：Cookie 照常落库，标识留空，界面显示「待登录确认」并在登录成功后自动打开编辑抽屉。
+
 ## 状态机
 
 ```text
@@ -57,6 +76,7 @@ start → awaiting_user ──主进程命中会话 Cookie──→ success
 | 会话状态 | `services/logins.py` | 终态 `{success, failed, expired}` 不可再改；超时由 `get()` 兜底改写 |
 | 登录态分区 | Electron `persist:login-<accountId>` | 每账号一个，落在便携数据目录的 `electron/Partitions/` 下；关闭窗口不清理 |
 | 凭据 | 经 `AccountService.save_credential()` | 唯一调用方是本模块，`kind` 固定为 `cookie` |
+| 账号标识 | `services/identity.py` 的 `resolve()` | 只在标识为空时回填；探测不到保持空串 |
 | 平台域名映射 | `login-window.ts` 的 `PLATFORM_DOMAINS` | 决定提交哪些 Cookie；新增平台必须同步 |
 
 实现中的约定：
@@ -65,6 +85,7 @@ start → awaiting_user ──主进程命中会话 Cookie──→ success
 - **会话 Cookie 判定靠名称特征**。`keycloak` / `session` / `sid` / `token` 任一命中即认为登录完成；平台换 Cookie 名会导致判定失效，需同步 `SESSION_HINTS`。
 - **窗口关闭要回报失败**。否则会话会停在 `awaiting_user` 直到设置的有效期超时，用户看到的是「一直在等待」。
 - **`success` 不等于可用**。没有有效性探测，`message` 固定写「尚未校验」。
+- **探测不应阻断登录**。`probeIdentity()` 有 3 秒超时，异常一律按「没取到」处理；它的产出只影响标识可读性。
 - **浏览器态不可用**。`window.desktop` 不存在时弹窗只提示，不尝试开窗口；这是开发调试时的正常状态。
 
 ## 已知边界

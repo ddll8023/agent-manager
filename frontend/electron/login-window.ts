@@ -6,10 +6,14 @@
  *
  * 命中会话 Cookie 后回调后端 `/logins/submit`；窗口被关闭或超时则回调
  * `/logins/fail`，避免会话停在等待态。
+ *
+ * 提交前会在窗口内做一次身份探测，把可读的邮箱 / 用户名一并送过去，
+ * 让账号标识不必手填；探测不到就只提交 Cookie，由界面降级为「待登录确认」。
  */
 import { BrowserWindow, ipcMain, session, type Cookie } from 'electron';
 
 import { backendBaseUrl } from './backend';
+import { probeIdentity } from './identity-probe';
 
 const POLL_INTERVAL = 2000;
 const LOGIN_TIMEOUT = 10 * 60 * 1000;
@@ -81,7 +85,7 @@ async function openLogin(params: LoginParams): Promise<{ ok: boolean; message?: 
     }
     settled = true;
     clearInterval(timer);
-    await submitCookies(params, cookies);
+    await submitCookies(params, cookies, win);
     win.close();
   }, POLL_INTERVAL);
 
@@ -120,10 +124,20 @@ function hasSessionCookie(cookies: Cookie[], platform: string): boolean {
   );
 }
 
-async function submitCookies(params: LoginParams, cookies: Cookie[]): Promise<void> {
+async function submitCookies(
+  params: LoginParams,
+  cookies: Cookie[],
+  win: BrowserWindow,
+): Promise<void> {
   const scoped = platformCookies(cookies, params.platform);
   const cookieHeader = scoped.map((cookie) => `${cookie.name}=${cookie.value}`).join('; ');
-  await post('/api/v1/logins/submit', { session_id: params.sessionId, cookie: cookieHeader });
+  // 身份探测失败不影响提交：它只决定账号标识能否自动填上
+  const identity = await probeIdentity(win);
+  await post('/api/v1/logins/submit', {
+    session_id: params.sessionId,
+    cookie: cookieHeader,
+    identity: identity ?? undefined,
+  });
 }
 
 async function reportFailure(

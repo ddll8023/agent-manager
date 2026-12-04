@@ -38,6 +38,18 @@ class LoginStart(BaseModel):
     mode: LoginMode = LoginMode.EXTERNAL
 
 
+class IdentityHints(BaseModel):
+    """登录窗口从页面里读到的身份候选，全部可选。
+
+    只做结构约束，取值是否可用由 `services/identity.py` 判定：
+    结构非法直接 422，避免脏数据进入服务层。
+    """
+
+    email: Optional[str] = None
+    username: Optional[str] = None
+    uid: Optional[str] = None
+
+
 class LoginCookieSubmit(BaseModel):
     """登录窗口回传的 Cookie，支持 `a=1; b=2` 与 JSON 两种写法。
 
@@ -46,6 +58,8 @@ class LoginCookieSubmit(BaseModel):
 
     session_id: str
     cookie: str
+    # 身份候选，缺省表示探测没命中；不影响凭据落库
+    identity: Optional[IdentityHints] = None
 
 
 class LoginFail(BaseModel):
