@@ -19,6 +19,7 @@ from ..adapters.trae import billing as trae_billing
 from ..adapters.workbuddy import billing as workbuddy_billing
 from ..models.account import Account
 from ..models.quota_snapshot import QuotaSnapshot
+from . import credentials as credential_store
 from .accounts import AccountService
 from .operation_logs import OperationLogService
 
@@ -48,15 +49,11 @@ class QuotaService:
             raise HTTPException(status_code=400, detail=f"{spec.display_name} 的额度适配器未实现")
 
         payload = AccountService.credential_payload(db, account)
-        if payload is None or not payload.oauth:
-            raise HTTPException(status_code=400, detail="账号没有可用令牌，请先登录")
+        if payload is None or (not payload.oauth and not payload.cookies):
+            raise HTTPException(status_code=400, detail="账号没有可用凭据，请先登录")
 
         try:
-            summary = client.fetch_quota(
-                payload.oauth.access_token,
-                payload.platform_uid or "",
-                payload.oauth.domain,
-            )
+            summary = client.fetch_quota(credential_store.platform_auth(payload))
         except BillingError as exc:
             # 失败也要留痕：额度为空时，日志是判断「没查」还是「查了失败」的唯一依据
             OperationLogService.record(

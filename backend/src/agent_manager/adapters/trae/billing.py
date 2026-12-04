@@ -31,6 +31,7 @@ import uuid
 
 from ..base import (
     BillingError,
+    PlatformAuth,
     CheckinResult,
     CheckinStatus,
     CreditGroup,
@@ -61,9 +62,9 @@ DEVICE_BRAND = "Default string"
 DEVICE_OS_VERSION = "Windows 11 Pro"
 
 
-def fetch_quota(access_token: str, uid: str = "", domain: str | None = None) -> QuotaSummary:
-    """查询额度。`uid` 与 `domain` 仅为与 WorkBuddy 适配器保持同一签名，TRAE 不用。"""
-    data = _request("GET", QUOTA_URL, access_token, "额度接口")
+def fetch_quota(auth: PlatformAuth) -> QuotaSummary:
+    """查询额度。接口只读，Cookie 与令牌都可鉴权。"""
+    data = _request("GET", QUOTA_URL, auth, "额度接口")
 
     usage = data.get("usage_summary") if isinstance(data.get("usage_summary"), dict) else {}
     total = _num(usage.get("total_amount"))
@@ -92,9 +93,9 @@ def fetch_quota(access_token: str, uid: str = "", domain: str | None = None) -> 
     )
 
 
-def fetch_checkin_status(access_token: str, uid: str = "", domain: str | None = None) -> CheckinStatus:
+def fetch_checkin_status(auth: PlatformAuth) -> CheckinStatus:
     """查询签到状态。"""
-    data = _request("GET", CHECKIN_STATUS_URL, access_token, "签到状态接口")
+    data = _request("GET", CHECKIN_STATUS_URL, auth, "签到状态接口")
     credit = _num(data.get("credits"))
     return CheckinStatus(
         active=bool(data.get("enable")),
@@ -113,7 +114,7 @@ def fetch_checkin_status(access_token: str, uid: str = "", domain: str | None = 
     )
 
 
-def claim_checkin(access_token: str, uid: str = "", domain: str | None = None) -> CheckinResult:
+def claim_checkin(auth: PlatformAuth) -> CheckinResult:
     """执行签到。
 
     平台不直接返回「是否生效」，只在领取后更新状态：因此先查一次状态、领取、
@@ -121,24 +122,24 @@ def claim_checkin(access_token: str, uid: str = "", domain: str | None = None) -
     把「已受理但未到账」当成功。已签到按结果返回而不是抛错，调用方需要据此
     更新界面状态。
     """
-    before = _request("GET", CHECKIN_STATUS_URL, access_token, "签到状态接口")
+    before = _request("GET", CHECKIN_STATUS_URL, auth, "签到状态接口")
     before_credits = _num(before.get("credits")) or 0.0
     if before.get("checked_in") or before.get("did_checked_in"):
         return CheckinResult(outcome="already", message="今日已签到")
 
     # 领取要校验设备身份；uid 以令牌自带的 data.id 为准，凭据里的
     # platform_uid 可能为空（登录时身份未识别）
-    device_uid = uid or _uid_from_token(access_token)
+    device_uid = auth.uid or _uid_from_token(auth.access_token)
     raw = _request(
         "POST",
         CHECKIN_CLAIM_URL,
-        access_token,
+        auth,
         "签到接口",
         body=json.dumps({"req_source": REQ_SOURCE_CN}).encode(),
         device_uid=device_uid,
     )
 
-    after = _request("GET", CHECKIN_STATUS_URL, access_token, "签到状态接口")
+    after = _request("GET", CHECKIN_STATUS_URL, auth, "签到状态接口")
     checked_in = bool(after.get("checked_in") or after.get("did_checked_in"))
     code = raw.get("code")
     if checked_in and code in (0, None):
@@ -160,28 +161,36 @@ def claim_checkin(access_token: str, uid: str = "", domain: str | None = None) -
 def _request(
     method: str,
     url: str,
-    access_token: str,
+    auth: PlatformAuth,
     label: str,
     body: bytes | None = None,
     device_uid: str = "",
 ) -> dict:
-    """发请求并解包 JSON。HTTP 401/403 统一映射为「令牌失效」。"""
-    if not access_token:
-        raise BillingError("账号没有可用令牌，请重新登录", status=401)
+    """发请求并解包 JSON。HTTP 401/403 统一映射为「凭据失效」。
+
+    鉴权优先用会话 Cookie：实测 Cookie 能调通额度、签到状态与领取，且有效期
+    远长于访问令牌（令牌只有 8 小时）。令牌作为兜底保留——Cookie 失效时仍可用
+    尚未过期的令牌，两个都不可用才报「请重新登录」。
+    """
+    if not auth.cookies and not auth.access_token:
+        raise BillingError("账号没有可用凭据，请重新登录", status=401)
 
     headers = {
         "Accept": "application/json, text/plain, */*",
         "Content-Type": "application/json",
         "User-Agent": USER_AGENT,
-        "Authorization": f"Cloud-IDE-JWT {access_token}",
         # 客户端身份三件套：平台据此判断调用方是否受支持客户端，
         # 与鉴权无关，但缺失时写操作会被拒
         "X-App-Id": APP_ID,
         "x-plugin-channel": PLUGIN_CHANNEL,
         "x-ide-version-code": IDE_VERSION_CODE,
-        "x-ide-token": access_token,
         "X-Request-Id": str(uuid.uuid4()),
     }
+    if auth.cookies:
+        headers["Cookie"] = "; ".join(f"{key}={value}" for key, value in auth.cookies.items())
+    if auth.access_token:
+        headers["Authorization"] = f"Cloud-IDE-JWT {auth.access_token}"
+        headers["x-ide-token"] = auth.access_token
     if device_uid:
         headers.update(_device_headers(device_uid))
 

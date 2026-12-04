@@ -9,6 +9,7 @@
 """
 from pydantic import ValidationError
 
+from ..adapters.base import PlatformAuth
 from ..core.security import decrypt_credential, encrypt_credential
 from ..schemas.credential import CredentialKind, CredentialPayload, CredentialSummary
 
@@ -36,4 +37,20 @@ def summarize(encrypted: str) -> CredentialSummary:
         captured_at=payload.captured_at,
         expires_at=payload.expires_at,
         has_secret=bool(payload.secret or payload.cookies or payload.oauth),
+    )
+
+
+def platform_auth(payload: CredentialPayload) -> PlatformAuth:
+    """把凭据转成平台调用载体。
+
+    各平台用到的字段不同（WorkBuddy 用令牌与域，TRAE 优先用 Cookie），这里
+    原样搬运，不判断哪个更有效——可用性由适配器决定。两者都为空时返回空载体，
+    由调用方拒绝并提示重新登录。
+    """
+    oauth = payload.oauth
+    return PlatformAuth(
+        access_token=(oauth.access_token if oauth else "") or "",
+        cookies=dict(payload.cookies or {}),
+        uid=payload.platform_uid or "",
+        domain=oauth.domain if oauth else None,
     )

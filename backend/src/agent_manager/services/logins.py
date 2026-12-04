@@ -120,7 +120,9 @@ class LoginService:
         # 数小时有效期，过期后要靠会话重新换，删掉它就得让用户重登一次。
         token = (payload.access_token or "").strip()
         if token:
-            expires_at = _as_utc(payload.access_token_expires_at)
+            # 凭据的真实可用期取两者较晚的一个：令牌过期后仍可靠 Cookie 调通，
+            # 界面按令牌显示会让用户以为凭据已失效
+            expires_at = _latest(_as_utc(payload.access_token_expires_at), _as_utc(payload.cookie_expires_at))
             expires_in = (
                 max(0, int((expires_at - datetime.utcnow()).total_seconds())) if expires_at else None
             )
@@ -137,7 +139,13 @@ class LoginService:
             )
         else:
             AccountService.save_credential(
-                db, account, CredentialPayload(kind=CredentialKind.COOKIE, cookies=cookies)
+                db,
+                account,
+                CredentialPayload(
+                    kind=CredentialKind.COOKIE,
+                    cookies=cookies,
+                    expires_at=_as_utc(payload.cookie_expires_at),
+                ),
             )
 
         # 账号标识为空时用探测结果补上；用户填过的值不被平台返回值覆盖
@@ -342,6 +350,12 @@ def _mask_phone(value: str) -> str:
     if len(digits) < 8:
         return ""
     return f"{digits[:3]}****{digits[-4:]}"
+
+
+def _latest(*values: datetime | None) -> datetime | None:
+    """取最晚的一个非空时间；全部为空时返回 None。"""
+    present = [value for value in values if value is not None]
+    return max(present) if present else None
 
 
 def _as_utc(value: datetime | None) -> datetime | None:

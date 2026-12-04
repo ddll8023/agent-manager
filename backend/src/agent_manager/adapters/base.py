@@ -115,6 +115,21 @@ def list_platforms() -> list[PlatformSpec]:
 # ---------------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class PlatformAuth:
+    """调用平台接口所需的凭据载体。
+
+    各平台用法不同：WorkBuddy 只要 `access_token` 与 `domain`；TRAE 优先用
+    `cookies`（会话 Cookie 长期有效，实测可直接调通额度与签到），令牌作兜底。
+    参数收敛成一个对象，避免每个客户端各自涨参数、调用方靠位置猜含义。
+    """
+
+    access_token: str = ""
+    cookies: dict[str, str] = field(default_factory=dict)
+    uid: str = ""
+    domain: str | None = None
+
+
 class BillingError(Exception):
     """额度或签到调用失败。message 可直接作为界面提示。
 

@@ -113,7 +113,9 @@ HTTP 401 单独映射为「令牌已失效，请重新登录」，不混进平�
 
 额度在 `api.trae.com.cn`，签到在 `api.trae.cn`——两个不同站点，鉴权头写法相同，报错不指向域名，路径写错时容易误判。
 
-鉴权只有一个头：`Authorization: Cloud-IDE-JWT <令牌>`。2026-12-04 实测确认额度与签到**不需要** `X-Machine-Id` / `X-Device-Id` / `X-User-Id`；社区实现里的设备头是为数据面推理请求准备的，别照搬到这两个接口上。
+鉴权优先用会话 Cookie（`Cookie: sid_guard=…; sessionid=…`）。2026-12-04 实测：只带 Cookie、不带 `Authorization` 时，额度、签到状态、签到领取三个接口全部返回 200。令牌 `Authorization: Cloud-IDE-JWT <令牌>` 作为兜底保留。
+
+领取接口额外要求设备头（`X-Uid` / `X-Device-Id` / `X-Machine-Id` / `X-Device-Type`），额度与状态不需要——三个接口的校验强度不同，别按同一个模板套。
 
 ### 令牌从哪来
 
@@ -122,6 +124,14 @@ TRAE 没有 WorkBuddy 那样的插件授权接口，也不像 TRAE 早期社区�
 - 主进程 `probeToken()` 扫存储找到 JWT，连同过期时间一起随 `/logins/submit` 提交；
 - 后端存 `kind=token` 凭据，**同时保留会话 Cookie**——令牌通常 8 小时过期，Cookie 里有 `sid_guard` / `sessionid` / `X-Cloudide-Session`，是续期的唯一依据；
 - 令牌原文只经本机回环传输，日志只记位置、长度、前缀与过期时间。
+
+### 为什么不再需要续期
+
+登录抓到的令牌只有 8 小时（`exp - iat = 28800`），但会话 Cookie 能直接鉴权，所以令牌过期不影响使用：`_request` 先加 Cookie 头，令牌只作兜底。
+
+试过但不可用的方案：`POST /cloudide/api/v3/trae/GenerateTempToken` 能用 Cookie 换到 7 天令牌（`ExpireDuration: 10080` 分钟），但该令牌调 `/trae/api/*` 返回 401——它是 cloudide 侧的临时令牌，不是数据面访问令牌，不能拿来替代。
+
+凭据的 `expires_at` 取 Cookie 与令牌两者较晚的一个。Cookie 的到期时间来自 Electron 的 Cookie 元数据（`expirationDate`），不是从 Cookie 值里解析——字节系的 `sid_guard` 值里读不出时间戳。
 
 不要把令牌写进日志或诊断：诊断文本会进 `operation_logs`，写进去等于把会话凭据存成明文。
 

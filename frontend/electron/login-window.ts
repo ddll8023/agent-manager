@@ -230,6 +230,15 @@ async function submitCookies(
   const scoped = platformCookies(cookies, params.platform);
   const cookieHeader = scoped.map((cookie) => `${cookie.name}=${cookie.value}`).join('; ');
 
+  // 取最早到期的持久 Cookie：会话级 Cookie（无 expirationDate）不参与，
+  // 它们随窗口关闭消失，不能代表凭据可用期
+  const persistent = scoped.filter(
+    (cookie) => typeof cookie.expirationDate === 'number' && cookie.expirationDate > 0,
+  );
+  const cookieExpiresAt = persistent.length
+    ? new Date(Math.min(...persistent.map((cookie) => cookie.expirationDate as number)) * 1000).toISOString()
+    : undefined;
+
   // 优先级：页面真实响应（CDP）→ Cookie 里的 JWT → 页面内探测
   let identity: IdentityHints | null = capture.identity();
   if (!identity?.email) {
@@ -281,6 +290,7 @@ async function submitCookies(
     identity: identity ?? undefined,
     access_token: accessToken,
     access_token_expires_at: accessTokenExpiresAt,
+    cookie_expires_at: cookieExpiresAt,
     diagnostics: diagnostics.length ? diagnostics : undefined,
   });
 }

@@ -27,6 +27,7 @@ import urllib.request
 
 from ..base import (
     BillingError,
+    PlatformAuth,
     CheckinResult,
     CheckinStatus,
     CreditGroup,
@@ -54,9 +55,9 @@ CODE_CHECKIN_INACTIVE = 1003
 CODE_TRANSIENT = 10000
 
 
-def fetch_quota(access_token: str, uid: str, domain: str | None) -> QuotaSummary:
+def fetch_quota(auth: PlatformAuth) -> QuotaSummary:
     """查询额度摘要。"""
-    data = _post(PATH_SUMMARY, access_token, uid, domain, "额度接口")
+    data = _post(PATH_SUMMARY, auth, "额度接口")
     groups: list[CreditGroup] = []
     for item in data.get("CreditGroups") or []:
         if not isinstance(item, dict):
@@ -78,9 +79,9 @@ def fetch_quota(access_token: str, uid: str, domain: str | None) -> QuotaSummary
     )
 
 
-def fetch_checkin_status(access_token: str, uid: str, domain: str | None) -> CheckinStatus:
+def fetch_checkin_status(auth: PlatformAuth) -> CheckinStatus:
     """查询签到活动状态。"""
-    data = _post(PATH_CHECKIN_STATUS, access_token, uid, domain, "签到状态接口")
+    data = _post(PATH_CHECKIN_STATUS, auth, "签到状态接口")
     progress = data.get("week_progress")
     return CheckinStatus(
         active=bool(data.get("active")),
@@ -98,13 +99,13 @@ def fetch_checkin_status(access_token: str, uid: str, domain: str | None) -> Che
     )
 
 
-def claim_checkin(access_token: str, uid: str, domain: str | None) -> CheckinResult:
+def claim_checkin(auth: PlatformAuth) -> CheckinResult:
     """执行签到。
 
     已签到、不满足条件、活动未开放都按结果返回而不是抛错：这三种是签到流程的
     正常分支，调用方需要据此更新状态，不能当异常中断。
     """
-    payload = _send(PATH_CHECKIN_CLAIM, access_token, uid, domain, "签到接口")
+    payload = _send(PATH_CHECKIN_CLAIM, auth, "签到接口")
     code = int(payload.get("code") or 0)
     data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
     message = str(payload.get("msg") or "")
@@ -125,9 +126,9 @@ def claim_checkin(access_token: str, uid: str, domain: str | None) -> CheckinRes
     raise BillingError(message or f"签到接口业务码 {code}", status=code)
 
 
-def _post(path: str, access_token: str, uid: str, domain: str | None, label: str) -> dict:
+def _post(path: str, auth: PlatformAuth, label: str) -> dict:
     """发请求并解包 `data`；非 0 业务码一律视为失败。"""
-    payload = _send(path, access_token, uid, domain, label)
+    payload = _send(path, auth, label)
     code = int(payload.get("code") or 0)
     if code != 0:
         raise BillingError(str(payload.get("msg") or f"{label}业务码 {code}"), status=code)
@@ -135,11 +136,11 @@ def _post(path: str, access_token: str, uid: str, domain: str | None, label: str
     return data if isinstance(data, dict) else {}
 
 
-def _send(path: str, access_token: str, uid: str, domain: str | None, label: str) -> dict:
+def _send(path: str, auth: PlatformAuth, label: str) -> dict:
     """构造请求并返回原始 JSON，业务码交给调用方判定。"""
-    if not access_token:
+    if not auth.access_token:
         raise BillingError("账号没有可用令牌，请重新登录", status=401)
-    if not uid:
+    if not auth.uid:
         raise BillingError("凭据缺少账号 uid，请重新登录", status=401)
 
     request = urllib.request.Request(
@@ -150,9 +151,9 @@ def _send(path: str, access_token: str, uid: str, domain: str | None, label: str
             "Accept": "application/json",
             "Content-Type": "application/json",
             "User-Agent": USER_AGENT,
-            "Authorization": f"Bearer {access_token}",
-            "X-User-Id": uid,
-            "X-Domain": domain or "www.workbuddy.cn",
+            "Authorization": f"Bearer {auth.access_token}",
+            "X-User-Id": auth.uid,
+            "X-Domain": auth.domain or "www.workbuddy.cn",
             "X-Product": "SaaS",
             "X-IDE-Type": "WorkBuddy",
             "X-No-User-Id": "true",

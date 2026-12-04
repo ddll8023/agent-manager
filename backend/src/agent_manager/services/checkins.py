@@ -20,6 +20,7 @@ from ..adapters.workbuddy import billing as workbuddy_billing
 from ..models.account import Account
 from ..models.checkin_record import CheckinRecord
 from ..schemas.checkins import CheckinRecordPage, CheckinResultRead, CheckinStatusRead
+from . import credentials as credential_store
 from .accounts import AccountService
 from .operation_logs import OperationLogService
 
@@ -73,16 +74,12 @@ class CheckinService:
             return base
 
         credential = AccountService.credential_payload(db, account)
-        if credential is None or not credential.oauth:
-            base.error = "账号没有可用令牌，请先登录"
+        if credential is None or (not credential.oauth and not credential.cookies):
+            base.error = "账号没有可用凭据，请先登录"
             return base
 
         try:
-            status = client.fetch_checkin_status(
-                credential.oauth.access_token,
-                credential.platform_uid or "",
-                credential.oauth.domain,
-            )
+            status = client.fetch_checkin_status(credential_store.platform_auth(credential))
         except BillingError as exc:
             base.error = exc.message
             return base
@@ -119,15 +116,11 @@ class CheckinService:
             raise HTTPException(status_code=400, detail="账号已停用")
 
         credential = AccountService.credential_payload(db, account)
-        if credential is None or not credential.oauth:
-            raise HTTPException(status_code=400, detail="账号没有可用令牌，请先登录")
+        if credential is None or (not credential.oauth and not credential.cookies):
+            raise HTTPException(status_code=400, detail="账号没有可用凭据，请先登录")
 
         try:
-            result = client.claim_checkin(
-                credential.oauth.access_token,
-                credential.platform_uid or "",
-                credential.oauth.domain,
-            )
+            result = client.claim_checkin(credential_store.platform_auth(credential))
         except BillingError as exc:
             CheckinService._save_attempt(db, account, "failed", None, source, exc.message)
             db.commit()
