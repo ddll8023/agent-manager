@@ -116,7 +116,7 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 
 平台差异集中在 `adapters/base.py` 的静态声明：`login_modes` 与 `capabilities`（login / quota / checkin）。WorkBuddy 为 `oauth`（插件授权），TRAE 为 `external`（窗口登录回传 Cookie）。界面按声明渲染登录入口；未登记的平台在创建账号时直接拒绝。
 
-`manual` 与 `cookie` 两种人工通道均已停用：账号表单不接收凭据，登录弹窗也不再提供 Cookie 粘贴，凭据只能由登录窗口采集。`LoginMode` 只保留 `external`，因此 `/logins/start` 传入其他值直接 422；`LoginRead.mode` 按字符串返回，用于读回历史记录的 `manual` / `cookie` 取值。
+`manual` 与 `cookie` 两种人工通道均已停用：账号表单不接收凭据，登录弹窗也不再提供 Cookie 粘贴。当前 `LoginMode` 为 `oauth`（WorkBuddy 插件授权）与 `external`（TRAE 窗口登录），`/logins/start` 传入平台未声明的方式直接 422；`LoginRead.mode` 按字符串返回，用于读回历史记录的 `manual` / `cookie` 取值。
 
 `capabilities` 只表示「平台自身具备什么」，来自产品文档与站点观察；`verified_capabilities` 表示「本机实测通过什么」，当前两个平台均为空集。两者必须分开读：把声明当实现用，界面就会渲染出必然失败的按钮。额度与签到在适配器落地并实测通过前，按不具备处理，`/accounts/platforms` 的 `verified_capabilities` 是唯一判断依据。
 

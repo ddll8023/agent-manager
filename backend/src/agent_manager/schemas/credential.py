@@ -1,8 +1,9 @@
 """
 凭据结构与摘要。
 
-凭据明文只出现在写入路径：手工凭据来自接口入参，登录凭据来自登录会话。
-读取侧只暴露 `CredentialSummary`，不含 secret 与任何 cookie 值。
+凭据明文只出现在写入路径：由登录会话写入，账号接口不接收凭据。
+当前形态为 `oauth` 令牌，`manual` / `cookie` 只用于读回历史数据。
+读取侧只暴露 `CredentialSummary`，不含 secret、cookie 值与令牌。
 
 存储形态为整个模型的 JSON 密文，因此新增字段不需要改表结构；旧数据
 （升级前直接存的字符串）由 `services/credentials.py` 回退为 manual。

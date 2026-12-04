@@ -56,7 +56,7 @@
 
 平台声明来自 `adapters/base.py`：WorkBuddy 与 TRAE 均为 `external`。界面通过 `POST /accounts/platforms` 读取，不硬编码；声明里没有 `external` 时弹窗直接提示该平台无可用登录方式，不渲染按钮。
 
-`LoginMode` 只保留 `external`，`/logins/start` 传其他值会被 422 拒绝；`LoginRead.mode` 是字符串，用于读回历史记录的 `manual` / `cookie`。
+`LoginMode` 为 `oauth` 与 `external`，`/logins/start` 传平台未声明的方式会被 422 拒绝；`LoginRead.mode` 是字符串，用于读回历史记录的 `manual` / `cookie`。
 
 ## 身份探测（external 通道）
 
@@ -89,7 +89,7 @@
 
 服务端 `services/identity.py` 做二次校验：优先邮箱（必须通过正则、长度 ≤100、排除 `noreply@` / `support@` 等系统信箱与 `example.com` 类保留域），其次用户名（≤64，含 `@` `/` `:` 的丢弃），最后 uid。**只在该账号标识为空时写入**，用户填过的值不会被平台返回值覆盖。
 
-探测失败不阻断登录：Cookie 照常落库，标识留空，界面显示「待登录确认」并在登录成功后自动打开编辑抽屉。
+探测失败不阻断登录：Cookie 照常落库，标识留空，界面显示「未识别」。
 
 ## 状态机
 

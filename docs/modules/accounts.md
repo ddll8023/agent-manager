@@ -57,16 +57,16 @@ AccountFormDrawer 新增态只显示平台
   → AccountService.create_account()
       ├─ get_platform() 校验平台已登记，未登记直接 400
       ├─ name 为空 → _default_name()：平台-序号，跳号直到不重复（上限 999）
-      ├─ account_identifier 为空 → 存空串，语义是「待登录确认」
+      ├─ account_identifier 为空 → 存空串，语义是「未识别」
       └─ 写 account.create 日志
   → commit → 返回 AccountRead → 前端直接打开登录弹窗
 ```
 
 **标识由系统写入**
 
-`account_identifier` 没有人工入口：`AccountCreate` 与 `AccountUpdate` 都不接受该字段，只有 `LoginService.submit_cookie` 的身份识别会写它。`POST /accounts/update` 只覆盖 `name` / `status` / `enabled` / `notes`，名称非空由服务端兜底（传空串直接 400）。
+`account_identifier` 没有人工入口：`AccountCreate` 与 `AccountUpdate` 都不接受该字段。写它的只有登录链路——`oauth` 由 `_advance_oauth` 取回身份，`external` 由 `submit_cookie` 的身份识别。`POST /accounts/update` 只覆盖 `name` / `status` / `enabled` / `notes`，名称非空由服务端兜底（传空串直接 400）。
 
-`save_credential()` 只由 `LoginService.submit_cookie` 调用：已有 `credential_id` 且记录存在则就地覆写密文，否则新建一条并回填，因此反复登录不会累积记录。
+`save_credential()` 只由登录链路调用（`_advance_oauth` 与 `submit_cookie`）：已有 `credential_id` 且记录存在则就地覆写密文，否则新建一条并回填，因此反复登录不会累积记录。
 
 **读取凭据摘要**
 
@@ -82,8 +82,8 @@ AccountFormDrawer 新增态只显示平台
 
 | 字段 | 用途 |
 | --- | --- |
-| `kind` | `manual` / `cookie`，标识凭据从哪来 |
-| `secret` / `cookies` / `local_storage` | 凭据载荷；三者按来源取用，`has_secret` 由前两者是否有值决定 |
+| `kind` | `oauth` / `cookie` / `manual`，标识凭据从哪来；`oauth` 为当前写入形态 |
+| `secret` / `cookies` / `oauth` / `local_storage` | 凭据载荷，按来源取用；`has_secret` 由 `secret`、`cookies`、`oauth` 是否有值决定 |
 | `platform_uid` / `user_agent` | 平台侧账号标识与浏览器指纹，部分平台的风控与接口校验依赖它们 |
 | `captured_at` / `expires_at` | 获取时间与过期时间，驱动界面的过期标记 |
 

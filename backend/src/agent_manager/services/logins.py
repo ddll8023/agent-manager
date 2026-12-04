@@ -97,7 +97,11 @@ class LoginService:
 
     @staticmethod
     def submit_cookie(db: Session, payload: LoginCookieSubmit) -> LoginSession:
-        """接收外部提交的 Cookie。当前不做有效性校验，结果标记为「已保存、未校验」。"""
+        """接收 external 通道（窗口登录）回传的 Cookie 并落库。
+
+        oauth 通道不经过这里：它的令牌与身份由 `_advance_oauth` 换取并写入。
+        当前不做有效性校验，结果标记为「已保存、未校验」。
+        """
         session = LoginService.get(db, payload.session_id)
         if session.status in TERMINAL_STATUSES:
             raise HTTPException(status_code=400, detail="Login session already finished")

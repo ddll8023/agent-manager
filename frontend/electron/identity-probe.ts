@@ -1,13 +1,13 @@
 /**
  * 登录窗口内的身份探测。
  *
- * 只读页面自身可访问的数据：localStorage / sessionStorage、页面文本、cookie，
- * 以及在页面上下文里重放它自己请求过的用户信息接口。
- * 不读本地登录态文件——WorkBuddy 桌面端的登录态是加密信封，
- * 但页面在登录窗口内跑起来之后，页面自己有可用凭据，从它身上取身份最直接。
+ * 两条来源：主进程直接解 Cookie 值里的 JWT payload（`identityFromCookies`，
+ * 不依赖页面渲染），以及在窗口内读页面自身可访问的数据——localStorage /
+ * sessionStorage、页面文本、cookie，并重放页面自己请求过的用户信息接口。
+ * 不读本地登录态文件：WorkBuddy 桌面端的登录态是加密信封。
  *
- * 只回传命中的候选（邮箱 / 用户名 / uid），不回传原始存储内容：整包回传
- * 等于把页面数据复制一份到后端。命中失败返回 null，由界面降级为「待登录确认」。
+ * 只回传命中的候选（邮箱 / 用户名 / uid）与页面接口清单，不回传原始存储内容：
+ * 整包回传等于把页面数据复制一份到后端。未命中时 `hints` 为 null，界面显示「未识别」。
  */
 import type { BrowserWindow, Cookie } from 'electron';
 

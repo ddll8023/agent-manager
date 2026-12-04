@@ -40,7 +40,7 @@ export interface AccountCreatePayload {
   platform: string;
   /** 留空则由后端按「平台-序号」生成占位名 */
   name?: string;
-  /** 留空表示待登录确认 */
+  /** 留空表示未识别，界面显示占位标签 */
   account_identifier?: string;
   notes?: string | null;
 }

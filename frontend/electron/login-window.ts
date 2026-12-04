@@ -1,14 +1,16 @@
 /**
- * 登录窗口。
+ * 登录窗口与授权页打开能力。
  *
- * 每个账号一个持久化分区（`persist:login-<accountId>`），登录态互不覆盖。
- * 窗口由外壳打开，主进程直接读自己的 session cookie，不需要浏览器自动化。
+ * 两种用途，由 `LoginParams.mode` 决定：
+ * - `external`：开独立分区窗口（`persist:login-<accountId>`），轮询该分区的会话
+ *   Cookie，命中后连同身份探测结果回调 `/logins/submit`。
+ * - `oauth`：只承载平台登录页，凭据由后端轮询换 token 得到，主进程不读 Cookie。
  *
- * 命中会话 Cookie 后回调后端 `/logins/submit`；窗口被关闭或超时则回调
- * `/logins/fail`，避免会话停在等待态。
+ * 授权页优先交给系统浏览器（`shell:openExternal`）：内嵌窗口的 UA 会被平台判为
+ * 非受信客户端，页面直接报登录失败。窗口被关闭或超时回调 `/logins/fail`，
+ * 避免会话停在等待态。
  *
- * 提交前会在窗口内做一次身份探测，把可读的邮箱 / 用户名一并送过去，
- * 让账号标识不必手填；探测不到就只提交 Cookie，由界面降级为「待登录确认」。
+ * 身份探测只影响账号标识能否自动填上：取不到就只提交 Cookie，界面显示「未识别」。
  */
 import { BrowserWindow, ipcMain, session, shell, type Cookie } from 'electron';
 
