@@ -56,11 +56,24 @@ Token 的来源在 README 中写明：从 Trae IDE 开发者工具的 Local Stor
 | TRAE 登录（`external`，窗口抓 Cookie） | Token 导入 | 输入物不同：对方读桌面客户端 Local Storage 里的 token，凭 token 调平台接口拿身份；本项目用浏览器窗口登录后抓 Cookie，浏览器态拿不到 token，也就拿不到邮箱 |
 | 无 | 切号注入、机器码管理、用量统计 | 对方的核心价值在「改写本机客户端登录态」，与本项目「本地 Web 管理面板」的定位不同 |
 
+## 适用性核实（2026-12-04，本机 Trae CN 1.107.1）
+
+该项目的核心入口是读 TRAE 客户端 Local Storage 里的 `iCubeAuthInfo.token`。在本机按同一路径核实，结论是当前版本读不到明文：
+
+| 检查项 | 结果 |
+| --- | --- |
+| 授权信息位置 | `%APPDATA%\Trae CN\User\globalStorage\storage.json`，键为 `iCubeAuthInfo://icube.cloudide`、`iCubeAuthInfo://icube-dc:…`、`iCubeAuthInfo://usertag` |
+| 值形态 | 字符串，base64 解码后 1,958 字节，熵 7.91 bits/byte，头 8 字节 `746305100000c0e6`，无任何可读 JSON 片段 |
+| webview 存储 | `Local Storage/leveldb`、`Session Storage`、`aha`、`ahanet` 均未检出 `iCubeAuthInfo` 或 `eyJ` 片段 |
+| 结论 | 当前版本授权信息是加密二进制，**「读 token 换身份」在本机不成立**；该项目对较早版本或国际版 Trae 是否仍成立，未核实 |
+
+这与 WorkBuddy 桌面端的结论一致：客户端把登录态静态加密，解密钥由运行时持有。差别在于 WorkBuddy 已确认是 AES-256-GCM 信封，TRAE 只确认到「不可读」，加密算法未核实。
+
 ## 可借鉴方向
 
 | 方向 | 可行性 | 说明 |
 | --- | --- | --- |
-| TRAE 账号身份获取改为「token + 平台接口」 | 中 | 可行性依据：对方 README 明确「Token 添加后自动获取邮箱、用户名、头像」，说明 TRAE 存在返回身份的接口。代价：需要先拿到 token，而 token 在桌面客户端 Local Storage 里，能不能读到取决于该客户端的存储形态，本项目未核实 |
+| TRAE 账号身份获取改为「token + 平台接口」 | 低 | 可行性依据原为对方 README「Token 添加后自动获取邮箱、用户名、头像」；本机核实后该前提不成立——Trae CN 1.107.1 的 token 是加密二进制，读不到明文（见上节）。除非平台提供授权接口，否则此路不通 |
 | 账号卡片展示头像与用户名，而不只是一个标识串 | 中 | 纯展示层改动，但前提是先有身份数据；当前 data 模型只有 `account_identifier` 与 `phone_hint` |
 | 切号注入与机器码管理 | 低 | 需要操作本机 Trae 安装与登录态文件，与本项目定位不同，且有违反服务条款风险 |
 
