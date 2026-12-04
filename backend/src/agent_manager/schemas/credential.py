@@ -23,6 +23,8 @@ class CredentialKind(str, Enum):
     MANUAL = "manual"
     COOKIE = "cookie"
     OAUTH = "oauth"
+    # 登录窗口从页面存储取到的访问令牌（TRAE 的 Cloud-IDE-JWT 走这条）
+    TOKEN = "token"
 
 
 class OAuthTokens(BaseModel):

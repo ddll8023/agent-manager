@@ -16,7 +16,7 @@ credentials 表。
 """
 import json
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -114,9 +114,31 @@ class LoginService:
             raise HTTPException(status_code=400, detail="No cookie found in the submitted text")
 
         account = AccountService.get_account(db, session.account_id)
-        AccountService.save_credential(
-            db, account, CredentialPayload(kind=CredentialKind.COOKIE, cookies=cookies)
-        )
+
+        # 有访问令牌时以令牌为主凭据：TRAE 的数据面鉴权走 Cloud-IDE-JWT，会话
+        # Cookie 里没有该值，只能从页面存储取。Cookie 一并保留——令牌通常只有
+        # 数小时有效期，过期后要靠会话重新换，删掉它就得让用户重登一次。
+        token = (payload.access_token or "").strip()
+        if token:
+            expires_at = _as_utc(payload.access_token_expires_at)
+            expires_in = (
+                max(0, int((expires_at - datetime.utcnow()).total_seconds())) if expires_at else None
+            )
+            AccountService.save_credential(
+                db,
+                account,
+                CredentialPayload(
+                    kind=CredentialKind.TOKEN,
+                    cookies=cookies,
+                    oauth=OAuthTokens(access_token=token, expires_in=expires_in or None),
+                    platform_uid=(payload.identity.uid if payload.identity else None),
+                    expires_at=expires_at,
+                ),
+            )
+        else:
+            AccountService.save_credential(
+                db, account, CredentialPayload(kind=CredentialKind.COOKIE, cookies=cookies)
+            )
 
         # 账号标识为空时用探测结果补上；用户填过的值不被平台返回值覆盖
         resolved = resolve_identity(payload.identity)
@@ -126,7 +148,9 @@ class LoginService:
 
         session.status = LoginStatus.SUCCESS.value
         session.message = "凭据已保存，尚未校验"
-        detail = f"凭据已保存（{len(cookies)} 项 Cookie），尚未校验"
+        detail = f"凭据已保存（{len(cookies)} 项 Cookie"
+        detail += "，含访问令牌）" if token else "）"
+        detail += "，尚未校验"
         if identified:
             detail += f"；账号标识已自动识别（来源 {resolved.kind}）"
         elif payload.identity is None:
@@ -137,7 +161,9 @@ class LoginService:
             detail += "；诊断：" + " | ".join(payload.diagnostics[:6])
         # 令牌探测与身份识别无关：它决定后续能否用该凭据调平台接口，
         # 无论身份是否识别成功都要留痕，否则下次只能重登一次才能重建判断依据
-        token_probes = [item for item in (payload.diagnostics or []) if item.startswith("token-probe:")]
+        token_probes = list(dict.fromkeys(  # 同一键可能被探测多次，去重后再入日志
+            item for item in (payload.diagnostics or []) if item.startswith("token-probe:")
+        ))
         if token_probes:
             detail += "；" + " | ".join(token_probes[:2])
         OperationLogService.record(db, "login.submit", account_id=account.id, message=detail)
@@ -316,6 +342,19 @@ def _mask_phone(value: str) -> str:
     if len(digits) < 8:
         return ""
     return f"{digits[:3]}****{digits[-4:]}"
+
+
+def _as_utc(value: datetime | None) -> datetime | None:
+    """把带时区的过期时间统一成 naive UTC，与库内时间列口径一致。
+
+    前端从 JWT 的 exp 解析出的是带 Z 的 ISO 串，直接入库会与其它 naive 时间
+    混用，比较时按本地时区解释，导致有效期判断差 8 小时。
+    """
+    if value is None:
+        return None
+    if value.tzinfo is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
 
 
 def _parse_cookies(text: str) -> dict[str, str]:

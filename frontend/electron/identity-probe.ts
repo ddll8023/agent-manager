@@ -305,8 +305,8 @@ export async function probeIdentity(win: BrowserWindow): Promise<ProbeResult> {
 /**
  * 令牌探测结果。
  *
- * 只回传元信息，不回传令牌本身：日志与诊断里出现完整 JWT 等于把会话凭据
- * 复制到可读位置。`prefix` 取前 12 字符，仅够看出算法头（如 `eyJhbGciOi`）。
+ * `token` 是令牌原文，只经本机回环提交给后端落库；日志与诊断里一律只用
+ * `location` / `key` / `length` / `prefix` / `expiresAt`，不得写入原文。
  */
 export interface TokenProbe {
   /** 命中位置：localStorage / sessionStorage / cookie */
@@ -319,6 +319,8 @@ export interface TokenProbe {
   prefix: string;
   /** JWT exp 解析出的过期时间（ISO），解析不到则缺省 */
   expiresAt?: string;
+  /** 令牌原文，供后端落库使用 */
+  token: string;
 }
 
 /**
@@ -349,7 +351,7 @@ const TOKEN_PROBE_SCRIPT = String.raw`(() => {
     const token = String(value || '').trim();
     if (!JWT.test(token) || seen.has(token)) return;
     seen.add(token);
-    const item = { location, key: String(key).slice(0, 60), length: token.length, prefix: token.slice(0, 12) };
+    const item = { location, key: String(key).slice(0, 60), length: token.length, prefix: token.slice(0, 12), token };
     const exp = expOf(token);
     if (exp) item.expiresAt = exp;
     found.push(item);

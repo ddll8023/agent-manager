@@ -245,12 +245,17 @@ async function submitCookies(
   }
   console.log('[login] 身份候选：', identity ? Object.keys(identity).join(',') : '未命中');
 
-  // TRAE：验证网页端是否直接持有访问令牌。命中与否都必须留痕——这是决定
-  // Phase 4 走 OAuth 授权码还是直接取令牌的唯一依据，只回传元信息不回传令牌。
+  // TRAE：访问令牌只存在于页面存储（Cloud-IDE-JWT），不能靠 Cookie 拿到。
+  // 命中即连同元信息一起回传：元信息进日志，令牌交给后端落库。
   const tokenNotes: string[] = [];
+  let accessToken: string | undefined;
+  let accessTokenExpiresAt: string | undefined;
   if (params.platform === 'TRAE') {
     const probes = await probeToken(win);
-    if (probes.length) {
+    const primary = probes[0];
+    if (primary) {
+      accessToken = primary.token;
+      accessTokenExpiresAt = primary.expiresAt;
       for (const probe of probes.slice(0, 3)) {
         tokenNotes.push(
           `token-probe: ${probe.location}:${probe.key} len=${probe.length} prefix=${probe.prefix}` +
@@ -274,6 +279,8 @@ async function submitCookies(
     session_id: params.sessionId,
     cookie: cookieHeader,
     identity: identity ?? undefined,
+    access_token: accessToken,
+    access_token_expires_at: accessTokenExpiresAt,
     diagnostics: diagnostics.length ? diagnostics : undefined,
   });
 }

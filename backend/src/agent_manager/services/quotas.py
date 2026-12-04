@@ -18,7 +18,6 @@ from ..adapters.base import PlatformCapability, get_platform
 from ..adapters.workbuddy import billing as workbuddy_billing
 from ..models.account import Account
 from ..models.quota_snapshot import QuotaSnapshot
-from ..schemas.credential import CredentialKind
 from .accounts import AccountService
 from .operation_logs import OperationLogService
 
@@ -40,7 +39,7 @@ class QuotaService:
             raise HTTPException(status_code=400, detail=f"{spec.display_name} 的额度适配器未实现")
 
         payload = AccountService.credential_payload(db, account)
-        if payload is None or payload.kind != CredentialKind.OAUTH or not payload.oauth:
+        if payload is None or not payload.oauth:
             raise HTTPException(status_code=400, detail="账号没有可用令牌，请先登录")
 
         try:

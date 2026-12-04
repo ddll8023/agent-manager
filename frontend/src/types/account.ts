@@ -10,7 +10,7 @@ export type Platform = 'WorkBuddy' | 'TRAE';
 export type AccountStatus = 'ACTIVE' | 'DISABLED' | 'EXPIRED' | 'ERROR' | 'UNKNOWN';
 
 /** 凭据来源，与 backend/src/agent_manager/schemas/credential.py 对齐。 */
-export type CredentialKind = 'manual' | 'cookie' | 'oauth';
+export type CredentialKind = 'manual' | 'cookie' | 'oauth' | 'token';
 
 /** 读取侧可见的凭据元信息，不含任何凭据内容。 */
 export interface CredentialSummary {
@@ -112,6 +112,7 @@ export const CREDENTIAL_KIND_LABELS: Record<CredentialKind, string> = {
   manual: '手工录入',
   cookie: '浏览器会话',
   oauth: 'OAuth 授权',
+  token: '访问令牌',
 };
 
 /** 凭据是否已过期；无过期时间视为长期有效。 */

@@ -60,6 +60,11 @@ class LoginCookieSubmit(BaseModel):
     cookie: str
     # 身份候选，缺省表示探测没命中；不影响凭据落库
     identity: Optional[IdentityHints] = None
+    # 页面存储里探测到的访问令牌。TRAE 的数据面鉴权走 Cloud-IDE-JWT，
+    # 会话 Cookie 里没有该值，只能从 localStorage 取；缺省表示未探测到。
+    access_token: Optional[str] = None
+    # 令牌过期时间（ISO）。平台只在 JWT 的 exp 里给出，解析不到时缺省
+    access_token_expires_at: Optional[datetime] = None
     # 未命中身份时回传的响应结构与页面接口，只用于日志诊断，不入库
     diagnostics: Optional[list[str]] = None
 

@@ -19,7 +19,6 @@ from ..adapters.workbuddy import billing as workbuddy_billing
 from ..models.account import Account
 from ..models.checkin_record import CheckinRecord
 from ..schemas.checkins import CheckinRecordPage, CheckinResultRead, CheckinStatusRead
-from ..schemas.credential import CredentialKind
 from .accounts import AccountService
 from .operation_logs import OperationLogService
 
@@ -66,7 +65,7 @@ class CheckinService:
             return base
 
         credential = AccountService.credential_payload(db, account)
-        if credential is None or credential.kind != CredentialKind.OAUTH or not credential.oauth:
+        if credential is None or not credential.oauth:
             base.error = "账号没有可用令牌，请先登录"
             return base
 
@@ -111,7 +110,7 @@ class CheckinService:
             raise HTTPException(status_code=400, detail="账号已停用")
 
         credential = AccountService.credential_payload(db, account)
-        if credential is None or credential.kind != CredentialKind.OAUTH or not credential.oauth:
+        if credential is None or not credential.oauth:
             raise HTTPException(status_code=400, detail="账号没有可用令牌，请先登录")
 
         try:
