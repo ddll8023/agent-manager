@@ -15,6 +15,7 @@ WorkBuddy 插件授权（OAuth）客户端。
 """
 import json
 import secrets
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -36,6 +37,14 @@ NO_CONTEXT_HEADERS = {
 
 # 业务码：用户还没在登录页完成授权，属于「稍后再试」而不是失败
 CODE_NOT_READY = 11217
+# 业务码：令牌刚签发，账号接口还没准备好返回身份；需要短暂重试
+CODE_ACCOUNT_NOT_READY = 12151
+
+# 平台按 UA 区分来源，标准库默认 UA 会被拒；用常规浏览器标识
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+)
 
 
 class OAuthError(Exception):
@@ -93,15 +102,33 @@ def fetch_token(state: str) -> dict | None:
     return data if data.get("accessToken") else None
 
 
-def fetch_account(state: str, access_token: str, domain: str | None) -> dict:
-    """用令牌取账号身份。"""
+def fetch_account(
+    state: str,
+    access_token: str,
+    domain: str | None,
+    attempts: int = 3,
+) -> dict:
+    """用令牌取账号身份。
+
+    令牌刚签发时该接口会返回 12151（稍后再试）；重试几次仍失败才抛错，
+    避免把「还没准备好」当成「拿不到身份」。
+    """
     headers = {
         "Authorization": f"Bearer {access_token}",
         "X-Domain": domain or "www.workbuddy.cn",
         "X-No-User-Id": "true",
         "X-No-Enterprise-Id": "true",
     }
-    return _request("GET", f"/v2/plugin/login/account?state={_quote(state)}", headers)
+    last: OAuthError | None = None
+    for index in range(attempts):
+        try:
+            return _request("GET", f"/v2/plugin/login/account?state={_quote(state)}", headers)
+        except OAuthError as exc:
+            last = exc
+            if exc.status != CODE_ACCOUNT_NOT_READY:
+                raise
+            time.sleep(0.5 * (index + 1))
+    raise last or OAuthError("账号接口未返回身份")
 
 
 def _quote(value: str) -> str:
@@ -122,6 +149,7 @@ def _request(method: str, path: str, headers: dict[str, str], body: dict | None 
         headers={
             "Accept": "application/json",
             "Content-Type": "application/json",
+            "User-Agent": USER_AGENT,
             **headers,
         },
     )
@@ -142,6 +170,7 @@ def _request(method: str, path: str, headers: dict[str, str], body: dict | None 
     if code == 0:
         data = parsed.get("data")
         return data if isinstance(data, dict) else {}
-    if code == CODE_NOT_READY:
-        raise OAuthError("等待用户在登录页完成授权", status=CODE_NOT_READY)
+    if code in (CODE_NOT_READY, CODE_ACCOUNT_NOT_READY):
+        # 保留业务码，由调用方决定是「等用户」还是「稍后重试」
+        raise OAuthError(str(parsed.get("msg") or f"业务码 {code}"), status=code)
     raise OAuthError(str(parsed.get("msg") or f"授权接口业务码 {code}"))

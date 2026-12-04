@@ -19,13 +19,13 @@
 
 授权页必须交给**系统浏览器**打开，不能用应用内窗口：内嵌窗口的 UA 含 `Electron/…`，平台会据此判定为非受信客户端，页面直接渲染「登录失败，请返回客户端重新发起」，而轮询侧看不出任何异常。授权地址还需带 `version` 与 `loginSessionId`，缺这两个参数同样报登录失败。
 
-三个请求都在后端完成：
+请求统一带浏览器 UA：标准库默认的 `Python-urllib/3.x` 会被平台拒绝。三个请求都在后端完成：
 
 | 步骤 | 请求 | 说明 |
 | --- | --- | --- |
 | 1 | `POST /v2/plugin/auth/state?platform=workbuddy` | 带 `X-No-Authorization` 等头，返回 `state` 与 `authUrl`；后端补 `version` + `loginSessionId` |
 | 2 | `GET /v2/plugin/auth/token?state=…` | 换取 `accessToken` / `refreshToken` / `expiresIn` / `domain`；用户未完成时业务码 `11217` |
-| 3 | `GET /v2/plugin/login/account?state=…` | 带 `Authorization: Bearer`，返回 `nickname` / `phoneNumber` / `uid` |
+| 3 | `GET /v2/plugin/login/account?state=…` | 带 `Authorization: Bearer`，返回 `nickname` / `phoneNumber` / `uid`；刚签发令牌时会返回 `12151`，需重试 |
 
 `state` 存进 `login_sessions.oauth_state`（模型无此列的老库由启动时 `ensure_columns()` 幂等补列）。轮询推进放在 `LoginService.get()`：`/logins/poll` 每 2 秒触发一次，未完成静默返回，只有真正的接口失败才落终态。
 

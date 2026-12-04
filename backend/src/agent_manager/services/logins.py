@@ -225,11 +225,13 @@ class LoginService:
             return
 
         domain = token.get("domain")
+        identity_error = ""
         try:
             account_info = workbuddy_oauth.fetch_account(state, access_token, domain)
-        except workbuddy_oauth.OAuthError:
-            # 身份取不到不影响凭据落库，标识留空由界面显示「未识别」
+        except workbuddy_oauth.OAuthError as exc:
+            # 身份取不到不影响凭据落库，但原因要留在日志里，否则只能看到「未识别」
             account_info = {}
+            identity_error = exc.message
 
         account = AccountService.get_account(db, session.account_id)
         expires_in = int(token.get("expiresIn") or 0)
@@ -271,7 +273,12 @@ class LoginService:
         session.status = LoginStatus.SUCCESS.value
         session.message = "授权成功，凭据已保存"
         detail = "OAuth 授权成功，令牌已保存"
-        detail += "；账号标识已自动识别" if identified else "；账号接口未返回可读身份"
+        if identified:
+            detail += "；账号标识已自动识别"
+        elif identity_error:
+            detail += f"；取身份失败：{identity_error}"
+        else:
+            detail += "；账号接口未返回可读身份"
         OperationLogService.record(db, "login.submit", account_id=account.id, message=detail)
         db.commit()
 
