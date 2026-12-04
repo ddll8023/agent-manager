@@ -188,6 +188,12 @@ async function begin(): Promise<void> {
     }
     startPolling();
   } catch (error) {
+    // 外壳开窗失败时把刚建的会话收掉，否则弹窗会停在「等待登录完成」
+    const current = session.value;
+    session.value = null;
+    if (current) {
+      cancelLogin(current.id).catch(() => undefined);
+    }
     ElMessage.error(`发起登录失败：${(error as Error).message}`);
   } finally {
     starting.value = false;

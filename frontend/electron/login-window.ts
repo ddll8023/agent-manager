@@ -37,15 +37,35 @@ const windows = new Map<string, BrowserWindow>();
 export function registerLoginIpc(): void {
   ipcMain.handle('login:open', async (_event, params: LoginParams) => openLogin(params));
   ipcMain.handle('login:close', async (_event, accountId: string) => {
-    windows.get(accountId)?.close();
+    const win = windows.get(accountId);
+    if (!win) {
+      return;
+    }
+    try {
+      if (!win.isDestroyed()) {
+        win.close();
+      }
+    } catch (error) {
+      console.warn('[login] 关闭登录窗口失败：', (error as Error).message);
+    }
+    windows.delete(accountId);
   });
 }
 
 async function openLogin(params: LoginParams): Promise<{ ok: boolean; message?: string }> {
+  // 复用已开窗口前必须防御：窗口被销毁后连 isDestroyed() 都可能抛
+  // "Object has been destroyed"（V8 包装已失效），异常直接冒到渲染层会打断登录。
   const existing = windows.get(params.accountId);
-  if (existing && !existing.isDestroyed()) {
-    existing.focus();
-    return { ok: true, message: '登录窗口已打开' };
+  if (existing) {
+    try {
+      if (!existing.isDestroyed()) {
+        existing.focus();
+        return { ok: true, message: '登录窗口已打开' };
+      }
+    } catch (error) {
+      console.warn('[login] 复用的登录窗口已失效：', (error as Error).message);
+    }
+    windows.delete(params.accountId);
   }
 
   const partition = `persist:login-${params.accountId}`;
