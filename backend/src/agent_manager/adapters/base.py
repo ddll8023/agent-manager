@@ -64,10 +64,11 @@ PLATFORMS: dict[str, PlatformSpec] = {
             PlatformCapability.QUOTA,
             PlatformCapability.CHECKIN,
         }),
-        # 登录与额度接口已在本机实测通过；签到为声明能力，等实测领到额度后再补
+        # 三条链路均在本机实测通过：插件授权取令牌与身份、额度摘要、签到状态与领取
         verified_capabilities=frozenset({
             PlatformCapability.LOGIN,
             PlatformCapability.QUOTA,
+            PlatformCapability.CHECKIN,
         }),
         login_url="https://www.workbuddy.cn",
     ),

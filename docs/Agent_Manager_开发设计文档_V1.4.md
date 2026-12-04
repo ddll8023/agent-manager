@@ -31,7 +31,7 @@ V1.4 · 正式版
 
 | 平台 | 优先级 | 当前状态 |
 | --- | --- | --- |
-| WorkBuddy | P0 | 账号与登录已接入；额度查询、签到状态已实测通过；签到领取已实现但未实测 |
+| WorkBuddy | P0 | 账号与登录已接入；额度查询、签到状态与签到领取均已实测通过 |
 | TRAE Agent | P0 | 账号与登录接入已实现；额度、签到无适配器 |
 | ZCode / Qoder | P2 | 预留，未接入 |
 
@@ -45,7 +45,7 @@ V1.4 · 正式版
 | Phase 2 账号管理 | 增删改查、启用停用、凭据加密、有效性检测 | 进行中 | 约 85% | 仅账号有效性检测未实现；额度查询成功可作为间接信号，但没有专门的 `/accounts/verify` |
 | Phase 2.5 桌面外壳与登录 | Electron 主进程、便携数据目录、登录窗口、登录会话 | 已完成 | 100% | 登录窗口采集链路已落库；未做凭据有效性校验 |
 | Phase 3 数据地基 | 额度、签到、日志、设置四张表；适配器验证标记；日志与设置链路 | 已完成 | 100% | 表结构与接口就位 |
-| Phase 3.1 WorkBuddy 适配 | 验证、额度、签到 | 进行中 | 约 85% | 额度摘要与签到状态已实测；签到领取已实现、待首次执行确认；账号有效性检测未单列 |
+| Phase 3.1 WorkBuddy 适配 | 验证、额度、签到 | 已完成 | 100% | 额度、签到状态、签到领取均实测通过；账号有效性检测未单列，留在 Phase 2 |
 | Phase 4 TRAE 适配 | 版本确认、认证、额度、签到 | 未开始 | 0% | 站点与账号体系未确定 |
 | Phase 5 统一管理 | 首页汇总、批量刷新与签到、调度 | 未开始 | 约 30% | 首页取本地额度快照与签到记录；批量与调度未做 |
 | Phase 6 完善发布 | 备份恢复、异常处理、安全检查、测试、启动与打包 | 部分完成 | 约 50% | 启动脚本、PyInstaller、便携 zip、应用图标已就绪；备份、安全检查、自动化测试未做 |
@@ -58,7 +58,7 @@ V1.4 · 正式版
 | 账号管理 | 可用 | 已实现 | 可用 | 增删改查、启用停用、备注、凭据加密；缺有效性检测 |
 | 登录与凭据采集 | 可用 | 已实现 | 可用 | WorkBuddy 走插件授权（同时拿到令牌与身份），TRAE 走窗口登录；`success` 不代表令牌可用 |
 | 额度管理 | 可用 | 已实现 | 可用（WorkBuddy） | 查询平台额度并按分组落快照；TRAE 无适配器 |
-| 签到管理 | 可用 | 已实现 | 部分可用 | 状态查询已实测；单账号签到已实现未实测；无批量、无调度 |
+| 签到管理 | 可用 | 已实现 | 可用（WorkBuddy） | 状态查询与单账号签到均已实测；无批量、无调度 |
 | 操作日志 | 可用 | 已实现 | 可用 | 账号、登录、设置、额度刷新、签到五类操作自动写入 |
 | 系统设置 | 可用 | 已实现 | 可用 | 登录会话有效期一项真实生效；运行信息只读展示 |
 
@@ -76,11 +76,10 @@ V1.4 · 正式版
 8. WorkBuddy 插件授权（实测通过）：`POST /v2/plugin/auth/state?platform=workbuddy` 返回 `state` + 登录页（需补 `version` 与 `loginSessionId`，且必须用系统浏览器打开，内嵌窗口 UA 会被判非受信）；`GET /v2/plugin/auth/token?state=` 换 token（未完成返回业务码 11217）；`GET /v2/plugin/login/account?state=` 取 `nickname` / `phoneNumber` / `uid`。账号标识按 `nickname → phoneNumber → uid` 回填。
 9. WorkBuddy 额度（实测通过）：`POST /billing/meter/get-user-resource-summary` 返回 `CreditGroups` 四类分组（`plan_base` / `plan_bonus` / `addon` / `benefit`）与 `TotalCredits`；落库为四行快照，同单位求和与 `TotalCredits` 一致（实测 1266.51）。
 10. WorkBuddy 签到状态（实测通过）：`POST /v2/billing/meter/checkin-activity-status` 返回 `active`、`today_checked_in`、`streak_days`、`daily_credit`、`total_credits`、`week_progress` 等活动字段。
-11. 签到领取（未实测）：`POST /v2/billing/meter/daily-checkin` 已实现，业务码 1001 / 1002 / 1003 分别映射为已签到 / 不满足条件 / 未开放；首次真实执行后补入 `verified_capabilities`。
+11. 签到领取（实测通过）：`POST /v2/billing/meter/daily-checkin` 返回 `credit=100`、`streak_days=36`，落库为 `checkin_records` 一条 `success` 记录；业务码 1001 / 1002 / 1003 分别映射为已签到 / 不满足条件 / 未开放。`verified_capabilities` 已补入 `checkin`。
 
 ## 2.4 未开始与阻塞
 
-- 签到领取接口未实测：代码与界面已就绪，界面标注「未实测」，首次点击即为验证动作。
 - 无批量刷新与批量签到；无调度器（APScheduler 未引入），自动签到与定时刷新无法落地。
 - 账号有效性检测仍无独立接口；额度查询失败只能说明「这次调用不通」，不能区分凭据失效与平台异常。
 - TRAE 无额度、签到适配器；其 external 通道的 Cookie 身份识别仍未生效。
@@ -125,7 +124,7 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 
 额度与签到的实现集中在 `adapters/workbuddy/billing.py`，与 `oauth.py` 分开：授权是登录链路，额度与签到是凭据使用链路，失败处理与错误码完全不同。平台路径前缀不一致——额度摘要在 `/billing/meter/...`，签到在 `/v2/billing/meter/...`，实测给额度路径加 `/v2` 返回 404，改动前必须逐条复测。
 
-签到的「状态查询」与「领取」按两个判定处理：状态查询已实测，界面照常渲染状态；领取未实测时界面仍允许点击，但标注「未实测」，且 `CheckinStatusRead.claim_verified` 明确下发该状态。理由是若要求先验证再允许调用，领取入口会被自己锁死——领取是唯一能产出验证结果的动作。无适配器的平台（当前 TRAE）仍在服务层拒绝，不进入这条路径。
+签到的「状态查询」与「领取」按两个判定处理：已验证时界面正常渲染；未实测时仍允许点击但标注「未实测」，由 `CheckinStatusRead.claim_verified` 下发该状态。理由是若要求先验证再允许调用，领取入口会被自己锁死——领取是唯一能产出验证结果的动作。WorkBuddy 的三项能力现已全部实测，`claim_verified` 恒为真；该字段保留给后续接入的平台。无适配器的平台（当前 TRAE）在服务层直接拒绝，不进入这条路径。
 
 ## 3.4 前端信息架构
 
@@ -270,7 +269,7 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 | 5 | 查询 WorkBuddy 额度 | P0 | 已达成（实测 4 个分组） |
 | 6 | 查询 TRAE 额度 | P0 | 未达成 |
 | 7 | 查看今日签到状态 | P0 | 已达成（WorkBuddy 实测） |
-| 8 | 支持平台的手动签到 | P0 | 部分达成：已实现，领取接口未实测 |
+| 8 | 支持平台的手动签到 | P0 | 已达成（WorkBuddy 实测领取 100 积分） |
 | 9 | 批量签到 | P1 | 未达成 |
 | 10 | 自动签到 | P1 | 未达成 |
 | 11 | 额度历史 | P1 | 未达成 |
@@ -283,7 +282,7 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 
 # 9. 风险与待确认
 
-1. **平台接口是最大风险**。WorkBuddy 的额度摘要与签到状态已实测通过，但两者都是官方插件通道而非公开 API，第三方复用存在条款与稳定性风险；签到领取尚未实测。TRAE 的额度、签到仍未验证，不能依据开源项目实现认定可用。
+1. **平台接口是最大风险**。WorkBuddy 的额度摘要与签到状态已实测通过，但两者都是官方插件通道而非公开 API，第三方复用存在条款与稳定性风险；签到领取已于同日实测通过。TRAE 的额度、签到仍未验证，不能依据开源项目实现认定可用。
 2. **TRAE 版本与站点未定**，账号体系与签到入口依赖产品版本确认。
 3. **凭据可用性未校验**。登录成功仅代表 Cookie 已保存；失效只能在调用平台接口时暴露，届时需补充 `/accounts/verify` 与状态流转。
 4. **无自动化测试**，Phase 3 起接口复杂度上升，回归依赖手工验证。

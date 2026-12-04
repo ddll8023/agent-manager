@@ -97,7 +97,7 @@ HTTP 401 单独映射为「令牌已失效，请重新登录」，不混进平�
 
 服务层因此**不**用 `verified_capabilities` 拦截 `claim`：领取是唯一能产出验证结果的动作，要求先验证再允许调用会把入口锁死。硬条件仍是平台有适配器、账号启用、令牌可用。没有适配器的平台（当前 TRAE）在进入这条路径前就被拒绝。
 
-首次领取成功后，应把 `PlatformCapability.CHECKIN` 补进 `adapters/base.py` 的 WorkBuddy `verified_capabilities`。
+状态：WorkBuddy 三项已全部实测（2026-12-04 实测领取 `credit=100`、`streak_days=36`），`verified_capabilities` 含 `login` / `quota` / `checkin`，`claim_verified` 恒为真。该字段保留给后续接入的平台，不要因为当前恒真就删掉。
 
 ## 凭据取用
 
@@ -124,5 +124,6 @@ HTTP 401 单独映射为「令牌已失效，请重新登录」，不混进平�
 - **漏 `X-User-Id`**：报 401 或业务错误，看起来像令牌失效。
 - **把 `TotalCredits` 也落一行**：前端求和翻倍。
 - **把签到状态落库**：第二天打开页面看到的是昨天的状态。
-- **用 `verified_capabilities` 拦 `claim`**：签到入口永久不可用。
+- **用 `verified_capabilities` 拦 `claim`**：签到入口永久不可用；正确做法是放行并以 `claim_verified` 标注。
+- **TRAE 账号显示「适配器未实现」时去改前端**：这是服务层按平台分派的正确结果，TRAE 本就没有适配器，且其存量凭据是埋点 Cookie，改界面没有任何作用。
 - **额度单位不一致时仍求和**：数字没有意义，必须返回 `null`。
