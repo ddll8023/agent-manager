@@ -22,12 +22,14 @@ export interface AccountQuota {
   snapshots: QuotaSnapshot[];
 }
 
-/** WorkBuddy 的额度分组展示名；平台新增分组时回显原始标识。 */
+/** 额度分组展示名；平台新增分组时回显原始标识。 */
 const QUOTA_TYPE_LABELS: Record<string, string> = {
   plan_base: '套餐基础',
   plan_bonus: '套餐赠送',
   addon: '购买积分',
   benefit: '平台奖励',
+  // TRAE 只给一个总额度窗口，不分包
+  credit: '积分余额',
 };
 
 export function quotaTypeLabel(type: string | null): string {

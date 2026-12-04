@@ -1,8 +1,10 @@
 # 额度与签到
 
-返回 [项目结构](../项目结构文档.md)。本页覆盖 WorkBuddy 额度查询与签到，对应设计文档 Phase 3.1。
+返回 [项目结构](../项目结构文档.md)。本页覆盖两个平台的额度查询与签到：WorkBuddy（Phase 3.1）与 TRAE（Phase 4）。
 
-## 链路总览
+两个适配器把各自响应归一化成 `adapters/base.py` 里的同一组类型（`QuotaSummary`、`CheckinStatus`、`CheckinResult`、`BillingError`），服务层按平台分派客户端，不按平台名分支。
+
+## WorkBuddy
 
 三条接口，均对 `copilot.tencent.com`，都在 `adapters/workbuddy/billing.py`：
 
@@ -98,6 +100,40 @@ HTTP 401 单独映射为「令牌已失效，请重新登录」，不混进平�
 服务层因此**不**用 `verified_capabilities` 拦截 `claim`：领取是唯一能产出验证结果的动作，要求先验证再允许调用会把入口锁死。硬条件仍是平台有适配器、账号启用、令牌可用。没有适配器的平台（当前 TRAE）在进入这条路径前就被拒绝。
 
 状态：WorkBuddy 三项已全部实测（2026-12-04 实测领取 `credit=100`、`streak_days=36`），`verified_capabilities` 含 `login` / `quota` / `checkin`，`claim_verified` 恒为真。该字段保留给后续接入的平台，不要因为当前恒真就删掉。
+
+## TRAE
+
+三条接口，域名分工不同，混用会拿到 404：
+
+| 用途 | 请求 |
+| --- | --- |
+| 额度 | `GET https://api.trae.com.cn/trae/api/v2/pay/ide_user_ent_usage` |
+| 签到状态 | `GET https://api.trae.cn/trae/api/v2/ug/checkin_credits/status` |
+| 签到领取 | `POST https://api.trae.cn/trae/api/v2/ug/checkin_credits/claim` |
+
+额度在 `api.trae.com.cn`，签到在 `api.trae.cn`——两个不同站点，鉴权头写法相同，报错不指向域名，路径写错时容易误判。
+
+鉴权只有一个头：`Authorization: Cloud-IDE-JWT <令牌>`。2026-12-04 实测确认额度与签到**不需要** `X-Machine-Id` / `X-Device-Id` / `X-User-Id`；社区实现里的设备头是为数据面推理请求准备的，别照搬到这两个接口上。
+
+### 令牌从哪来
+
+TRAE 没有 WorkBuddy 那样的插件授权接口，也不像 TRAE 早期社区做法那样能读桌面客户端（`iCubeAuthInfo` 是加密二进制）。实测可行的是：登录窗口加载 trae.cn，登录完成后 `localStorage["Cloud-IDE-Token"]` 就是一个 995 字符的 RS256 JWT。
+
+- 主进程 `probeToken()` 扫存储找到 JWT，连同过期时间一起随 `/logins/submit` 提交；
+- 后端存 `kind=token` 凭据，**同时保留会话 Cookie**——令牌通常 8 小时过期，Cookie 里有 `sid_guard` / `sessionid` / `X-Cloudide-Session`，是续期的唯一依据；
+- 令牌原文只经本机回环传输，日志只记位置、长度、前缀与过期时间。
+
+不要把令牌写进日志或诊断：诊断文本会进 `operation_logs`，写进去等于把会话凭据存成明文。
+
+### 额度归一化
+
+`usage_summary.total_amount` → `total`，`consumed_amount` → `used`，`total_balance` → `remaining`，`unit` 固定 `credits`，分组标识 `credit`。三者由平台分别维护，直接照抄，不做交叉校验。
+
+`user_entitlement_pack_list[0].display_desc` 作为套餐名（实测为「免费」），`charge_amount` 非零或套餐名不含「免费」时判为付费。
+
+### 签到归一化
+
+`enable` → `active`，`checked_in || did_checked_in` → 已签，`credits` → 今日可得。平台不返回连续天数与签到累计，字段留空而不是拿额度余额顶替。`week_progress` 为空数组，界面据此隐藏本周进度。
 
 ## 凭据取用
 

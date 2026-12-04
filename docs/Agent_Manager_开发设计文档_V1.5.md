@@ -1,10 +1,10 @@
 # Agent Manager 开发设计文档
 
-V1.4 · 正式版
+V1.5 · 正式版
 
 | 项目属性 | 当前信息 |
 | --- | --- |
-| 文档版本 | V1.4 |
+| 文档版本 | V1.5 |
 | 文档状态 | 正式版，与实现同步维护 |
 | 创建日期 | 2026-12-03 |
 | 最后更新 | 2026-12-04 |
@@ -32,7 +32,7 @@ V1.4 · 正式版
 | 平台 | 优先级 | 当前状态 |
 | --- | --- | --- |
 | WorkBuddy | P0 | 账号与登录已接入；额度查询、签到状态与签到领取均已实测通过 |
-| TRAE Agent | P0 | 账号与登录接入已实现；额度、签到无适配器 |
+| TRAE Agent | P0 | 账号与登录接入已实现；额度与签到状态已实测通过，签到领取未实测；令牌 8 小时过期，续期未做 |
 | ZCode / Qoder | P2 | 预留，未接入 |
 
 # 2. 开发进度
@@ -46,7 +46,7 @@ V1.4 · 正式版
 | Phase 2.5 桌面外壳与登录 | Electron 主进程、便携数据目录、登录窗口、登录会话 | 已完成 | 100% | 登录窗口采集链路已落库；未做凭据有效性校验 |
 | Phase 3 数据地基 | 额度、签到、日志、设置四张表；适配器验证标记；日志与设置链路 | 已完成 | 100% | 表结构与接口就位 |
 | Phase 3.1 WorkBuddy 适配 | 验证、额度、签到 | 已完成 | 100% | 额度、签到状态、签到领取均实测通过；账号有效性检测未单列，留在 Phase 2 |
-| Phase 4 TRAE 适配 | 版本确认、认证、额度、签到 | 未开始 | 0% | 站点与账号体系未确定 |
+| Phase 4 TRAE 适配 | 版本确认、认证、额度、签到 | 进行中 | 约 70% | 令牌获取（登录窗口取 Cloud-IDE-JWT）、额度、签到状态均已实测；签到领取未实测，令牌续期未做 |
 | Phase 5 统一管理 | 首页汇总、批量刷新与签到、调度 | 未开始 | 约 30% | 首页取本地额度快照与签到记录；批量与调度未做 |
 | Phase 6 完善发布 | 备份恢复、异常处理、安全检查、测试、启动与打包 | 部分完成 | 约 50% | 启动脚本、PyInstaller、便携 zip、应用图标已就绪；备份、安全检查、自动化测试未做 |
 
@@ -57,8 +57,8 @@ V1.4 · 正式版
 | 首页总览 | 可用 | 读三类本地接口 | 可用 | 账号、额度快照、签到记录均在前端聚合；首页不调用平台接口 |
 | 账号管理 | 可用 | 已实现 | 可用 | 增删改查、启用停用、备注、凭据加密；缺有效性检测 |
 | 登录与凭据采集 | 可用 | 已实现 | 可用 | WorkBuddy 走插件授权（同时拿到令牌与身份），TRAE 走窗口登录；`success` 不代表令牌可用 |
-| 额度管理 | 可用 | 已实现 | 可用（WorkBuddy） | 查询平台额度并按分组落快照；TRAE 无适配器 |
-| 签到管理 | 可用 | 已实现 | 可用（WorkBuddy） | 状态查询与单账号签到均已实测；无批量、无调度 |
+| 额度管理 | 可用 | 已实现 | 可用（WorkBuddy / TRAE） | 查询平台额度并按分组落快照；两平台均已实测 |
+| 签到管理 | 可用 | 已实现 | 部分可用 | WorkBuddy 三项已实测；TRAE 状态已实测、领取未实测；无批量、无调度 |
 | 操作日志 | 可用 | 已实现 | 可用 | 账号、登录、设置、额度刷新、签到五类操作自动写入 |
 | 系统设置 | 可用 | 已实现 | 可用 | 登录会话有效期一项真实生效；运行信息只读展示 |
 
@@ -77,12 +77,15 @@ V1.4 · 正式版
 9. WorkBuddy 额度（实测通过）：`POST /billing/meter/get-user-resource-summary` 返回 `CreditGroups` 四类分组（`plan_base` / `plan_bonus` / `addon` / `benefit`）与 `TotalCredits`；落库为四行快照，同单位求和与 `TotalCredits` 一致（实测 1266.51）。
 10. WorkBuddy 签到状态（实测通过）：`POST /v2/billing/meter/checkin-activity-status` 返回 `active`、`today_checked_in`、`streak_days`、`daily_credit`、`total_credits`、`week_progress` 等活动字段。
 11. 签到领取（实测通过）：`POST /v2/billing/meter/daily-checkin` 返回 `credit=100`、`streak_days=36`，落库为 `checkin_records` 一条 `success` 记录；业务码 1001 / 1002 / 1003 分别映射为已签到 / 不满足条件 / 未开放。`verified_capabilities` 已补入 `checkin`。
+12. TRAE 令牌获取（实测通过）：登录窗口从 `localStorage["Cloud-IDE-Token"]` 取到 995 字符的 JWT（RS256，8 小时有效），无需实现 OAuth 授权码；同批 Cookie 含 `sid_guard` / `sessionid` / `X-Cloudide-Session` 等真会话凭据，可在令牌过期后重新换。
+13. TRAE 额度与签到状态（实测通过）：`GET api.trae.com.cn/trae/api/v2/pay/ide_user_ent_usage` 返回总量 2100、已用 879.78、余额 1220.22；`GET api.trae.cn/trae/api/v2/ug/checkin_credits/status` 返回 `enable=true`、`checked_in=false`、`credits=100`。两者只带 `Authorization: Cloud-IDE-JWT` 即可，不需要机器标识头。
 
 ## 2.4 未开始与阻塞
 
 - 无批量刷新与批量签到；无调度器（APScheduler 未引入），自动签到与定时刷新无法落地。
 - 账号有效性检测仍无独立接口；额度查询失败只能说明「这次调用不通」，不能区分凭据失效与平台异常。
-- TRAE 无额度、签到适配器；其 external 通道的 Cookie 身份识别仍未生效。
+- TRAE 的令牌只有 8 小时有效期，续期机制未做：过期后需要重开登录窗口，签到连续性会中断。
+- TRAE 签到领取未实测；账号标识仍未识别（列表里是历史值）。
 - 备份、恢复、代码签名、自动化测试未开始。
 
 # 3. 系统设计
@@ -267,7 +270,7 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 | 3 | 编辑和删除账号 | P0 | 已达成 |
 | 4 | 账号凭据安全存储 | P0 | 已达成 |
 | 5 | 查询 WorkBuddy 额度 | P0 | 已达成（实测 4 个分组） |
-| 6 | 查询 TRAE 额度 | P0 | 未达成 |
+| 6 | 查询 TRAE 额度 | P0 | 已达成（实测余额 1220.22 / 总量 2100） |
 | 7 | 查看今日签到状态 | P0 | 已达成（WorkBuddy 实测） |
 | 8 | 支持平台的手动签到 | P0 | 已达成（WorkBuddy 实测领取 100 积分） |
 | 9 | 批量签到 | P1 | 未达成 |
@@ -282,7 +285,7 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 
 # 9. 风险与待确认
 
-1. **平台接口是最大风险**。WorkBuddy 的额度摘要与签到状态已实测通过，但两者都是官方插件通道而非公开 API，第三方复用存在条款与稳定性风险；签到领取已于同日实测通过。TRAE 的额度、签到仍未验证，不能依据开源项目实现认定可用。
+1. **平台接口是最大风险**。WorkBuddy 的额度摘要与签到状态已实测通过，但两者都是官方插件通道而非公开 API，第三方复用存在条款与稳定性风险；签到领取已于同日实测通过。TRAE 的额度与签到状态已实测通过（2026-12-04，仅带 `Cloud-IDE-JWT` 即可，不需要设备头），签到领取未实测；令牌 8 小时过期是新的稳定性风险。
 2. **TRAE 版本与站点未定**，账号体系与签到入口依赖产品版本确认。
 3. **凭据可用性未校验**。登录成功仅代表 Cookie 已保存；失效只能在调用平台接口时暴露，届时需补充 `/accounts/verify` 与状态流转。
 4. **无自动化测试**，Phase 3 起接口复杂度上升，回归依赖手工验证。
@@ -292,6 +295,7 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
+| V1.5 | 2026-12-04 | Phase 4 TRAE 适配：确认令牌来源为登录窗口的 `Cloud-IDE-Token`（不走 OAuth 授权码），凭据新增 `kind=token` 并保留会话 Cookie；新增 `adapters/trae/billing.py`（额度、签到状态、签到领取）；额度与签到服务改为按平台分派客户端；`verified_capabilities` 为 TRAE 补入 `quota`；修复凭据过期判定按 UTC 解析 |
 | V1.4 | 2026-12-04 | Phase 3.1 WorkBuddy 适配：`adapters/workbuddy/billing.py` 接入额度摘要、签到状态、签到领取三条接口（路径前缀不同，额度不带 `/v2`）；新增 `/quotas/{list,refresh}`、`/checkins/{overview,status,claim,records}` 六个接口与两张前端页面（额度卡片、签到状态与历史）；`verified_capabilities` 补入 `login`、`quota`；签到「状态查询已验证 / 领取未实测」用 `claim_verified` 区分；首页改读本地额度快照与签到记录，不再显示「未接入」；操作日志新增 `quota.refresh`、`checkin.claim` |
 | V1.2 | 2026-12-04 | Phase 3 数据地基：新增 quota_snapshots、checkin_records、operation_logs、settings 四表；平台声明拆出 `verified_capabilities`；操作日志与系统设置两条链路打通（含前端页面）；登录会话有效期改为读设置；停用 manual 与 cookie 两种人工凭据通道，账号接口不再接收 `credential`，登录仅保留桌面窗口；建号只需平台，名称与标识改为登录后补填；登录窗口增加页面内身份探测 |
 | V1.3 | 2026-12-04 | WorkBuddy 登录改为插件授权（OAuth）：一条通道同时取得令牌与账号身份，标识按 `nickname → phoneNumber → uid` 回填；凭据新增 `kind=oauth` 与 `OAuthTokens`；`login_sessions` 增加 `oauth_state` 并引入启动时幂等补列 |

@@ -24,7 +24,18 @@ WorkBuddy 额度与签到接口客户端。
 import json
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, field
+
+from ..base import (
+    BillingError,
+    CheckinResult,
+    CheckinStatus,
+    CreditGroup,
+    QuotaSummary,
+    to_int as _int,
+    to_number as _num,
+    to_text as _text,
+)
+
 
 BASE_URL = "https://copilot.tencent.com"
 TIMEOUT = 20
@@ -41,70 +52,6 @@ CODE_CHECKIN_INELIGIBLE = 1002
 CODE_CHECKIN_INACTIVE = 1003
 # 瞬时错误，插件侧按可重试处理
 CODE_TRANSIENT = 10000
-
-
-class BillingError(Exception):
-    """额度或签到调用失败。message 可直接作为界面提示。
-
-    `status` 保留 HTTP 状态码或平台业务码，便于调用方区分「凭据失效」与「平台异常」。
-    """
-
-    def __init__(self, message: str, status: int = 502) -> None:
-        super().__init__(message)
-        self.message = message
-        self.status = status
-
-
-@dataclass(frozen=True)
-class CreditGroup:
-    """一类积分的额度窗口。平台未返回的数值保持 None，不补 0。"""
-
-    kind: str
-    name: str
-    total: float | None = None
-    remaining: float | None = None
-    used: float | None = None
-    unit: str | None = None
-
-
-@dataclass(frozen=True)
-class QuotaSummary:
-    """一次额度查询的结果。"""
-
-    groups: list[CreditGroup] = field(default_factory=list)
-    subscription_name: str | None = None
-    is_paid: bool = False
-
-
-@dataclass(frozen=True)
-class CheckinStatus:
-    """签到活动的当前状态。`active` 为假表示账号没有可参与的活动。"""
-
-    active: bool = False
-    checked_in: bool = False
-    streak_days: int | None = None
-    daily_credit: float | None = None
-    today_credit: float | None = None
-    total_credits: float | None = None
-    activity_name: str | None = None
-    claim_button_text: str | None = None
-    start_time: str | None = None
-    end_time: str | None = None
-    week_progress: list[bool] = field(default_factory=list)
-
-
-@dataclass(frozen=True)
-class CheckinResult:
-    """一次签到尝试的结果。
-
-    `outcome` 取值：`success`（本次领取）、`already`（今日已签）、
-    `ineligible`（不满足条件）、`inactive`（活动未开放）。
-    """
-
-    outcome: str
-    credit: float | None = None
-    streak_days: int | None = None
-    message: str = ""
 
 
 def fetch_quota(access_token: str, uid: str, domain: str | None) -> QuotaSummary:
@@ -229,31 +176,3 @@ def _send(path: str, access_token: str, uid: str, domain: str | None, label: str
     if not isinstance(parsed, dict):
         raise BillingError(f"{label}返回结构异常")
     return parsed
-
-
-def _num(value: object) -> float | None:
-    """平台把数值装在字符串里（如 "766.51000134"）；空值与非数值回落 None。"""
-    if value is None or value == "":
-        return None
-    try:
-        return float(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return None
-
-
-def _int(value: object) -> int | None:
-    """整数字段，解析失败返回 None，不猜默认值。"""
-    if value is None or value == "":
-        return None
-    try:
-        return int(float(value))  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return None
-
-
-def _text(value: object) -> str | None:
-    """空字符串按「平台未返回」处理，统一成 None。"""
-    if not isinstance(value, str):
-        return None
-    stripped = value.strip()
-    return stripped or None

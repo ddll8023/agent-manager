@@ -12,7 +12,7 @@
 `login_modes` 已被 `/accounts/platforms` 与登录弹窗消费；额度与签到的
 能力目前只有声明、没有实现，`verified_capabilities` 为空即表示两者均未验证。
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 
 from fastapi import HTTPException
@@ -82,8 +82,11 @@ PLATFORMS: dict[str, PlatformSpec] = {
             PlatformCapability.QUOTA,
             PlatformCapability.CHECKIN,
         }),
-        # 站点与账号体系尚未确认，同 WorkBuddy 一样无已验证项
-        verified_capabilities=frozenset(),
+        # 额度与签到状态已在本机实测（2026-12-04，仅带 Cloud-IDE-JWT 即可）；
+        # 签到领取尚未真实调用，故未列入——界面按「未实测」标注后允许尝试
+        verified_capabilities=frozenset({
+            PlatformCapability.QUOTA,
+        }),
         login_url="https://www.trae.cn",
     ),
 }
@@ -100,3 +103,107 @@ def get_platform(key: str) -> PlatformSpec:
 def list_platforms() -> list[PlatformSpec]:
     """按登记顺序返回全部平台，供界面渲染选项。"""
     return list(PLATFORMS.values())
+
+
+# ---------------------------------------------------------------------------
+# 平台调用的共用返回模型
+#
+# 额度与签到是跨平台概念：不同平台的接口结构差异很大，但落库与展示需要的
+# 是同一组字段。适配器负责把各自响应归一化到这里定义的结构，服务层因此
+# 不需要按平台名分支。新增平台时实现同名函数返回这些类型即可。
+# ---------------------------------------------------------------------------
+
+
+class BillingError(Exception):
+    """额度或签到调用失败。message 可直接作为界面提示。
+
+    `status` 保留 HTTP 状态码或平台业务码，便于调用方区分「凭据失效」与「平台异常」。
+    """
+
+    def __init__(self, message: str, status: int = 502) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status = status
+
+
+@dataclass(frozen=True)
+class CreditGroup:
+    """一类积分的额度窗口。平台未返回的数值保持 None，不补 0。"""
+
+    kind: str
+    name: str
+    total: float | None = None
+    remaining: float | None = None
+    used: float | None = None
+    unit: str | None = None
+
+
+@dataclass(frozen=True)
+class QuotaSummary:
+    """一次额度查询的结果。"""
+
+    groups: list[CreditGroup] = field(default_factory=list)
+    subscription_name: str | None = None
+    is_paid: bool = False
+
+
+@dataclass(frozen=True)
+class CheckinStatus:
+    """签到活动的当前状态。`active` 为假表示账号没有可参与的活动。"""
+
+    active: bool = False
+    checked_in: bool = False
+    streak_days: int | None = None
+    daily_credit: float | None = None
+    today_credit: float | None = None
+    total_credits: float | None = None
+    activity_name: str | None = None
+    claim_button_text: str | None = None
+    start_time: str | None = None
+    end_time: str | None = None
+    week_progress: list[bool] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class CheckinResult:
+    """一次签到尝试的结果。
+
+    `outcome` 取值：`success`（本次领取）、`already`（今日已签）、
+    `ineligible`（不满足条件）、`inactive`（活动未开放）。
+    """
+
+    outcome: str
+    credit: float | None = None
+    streak_days: int | None = None
+    message: str = ""
+
+
+def to_number(value: object) -> float | None:
+    """平台常把数值装在字符串里（"766.51000134"）；空值与非数值回落 None。
+
+    不返回 0：0 与「平台未返回」在界面上语义完全不同，混用会让额度失去可信度。
+    """
+    if value is None or value == "":
+        return None
+    try:
+        return float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
+def to_int(value: object) -> int | None:
+    """整数解析，失败返回 None，不猜默认值。"""
+    if value is None or value == "":
+        return None
+    try:
+        return int(float(value))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
+def to_text(value: object) -> str | None:
+    """空字符串按「平台未返回」处理，统一成 None。"""
+    if not isinstance(value, str):
+        return None
+    stripped = value.strip()
+    return stripped or None

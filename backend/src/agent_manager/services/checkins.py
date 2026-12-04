@@ -14,7 +14,8 @@ from datetime import datetime
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from ..adapters.base import PlatformCapability, get_platform
+from ..adapters.base import BillingError, PlatformCapability, get_platform
+from ..adapters.trae import billing as trae_billing
 from ..adapters.workbuddy import billing as workbuddy_billing
 from ..models.account import Account
 from ..models.checkin_record import CheckinRecord
@@ -23,6 +24,12 @@ from .accounts import AccountService
 from .operation_logs import OperationLogService
 
 MAX_PAGE_SIZE = 100
+
+# 平台 → 签到客户端，签名与额度客户端一致
+CHECKIN_CLIENTS = {
+    "WorkBuddy": workbuddy_billing,
+    "TRAE": trae_billing,
+}
 
 # 平台结果语义 → 落库状态。already 不算失败，但也不是本次领取
 _OUTCOME_STATUS = {
@@ -60,7 +67,8 @@ class CheckinService:
         if not account.enabled:
             base.error = "账号已停用"
             return base
-        if account.platform != "WorkBuddy" or PlatformCapability.CHECKIN not in spec.capabilities:
+        client = CHECKIN_CLIENTS.get(account.platform)
+        if client is None or PlatformCapability.CHECKIN not in spec.capabilities:
             base.error = f"{spec.display_name} 的签到适配器未实现"
             return base
 
@@ -70,12 +78,12 @@ class CheckinService:
             return base
 
         try:
-            status = workbuddy_billing.fetch_checkin_status(
+            status = client.fetch_checkin_status(
                 credential.oauth.access_token,
                 credential.platform_uid or "",
                 credential.oauth.domain,
             )
-        except workbuddy_billing.BillingError as exc:
+        except BillingError as exc:
             base.error = exc.message
             return base
 
@@ -104,7 +112,8 @@ class CheckinService:
         """
         account = AccountService.get_account(db, account_id)
         spec = get_platform(account.platform)
-        if account.platform != "WorkBuddy" or PlatformCapability.CHECKIN not in spec.capabilities:
+        client = CHECKIN_CLIENTS.get(account.platform)
+        if client is None or PlatformCapability.CHECKIN not in spec.capabilities:
             raise HTTPException(status_code=400, detail=f"{spec.display_name} 的签到适配器未实现")
         if not account.enabled:
             raise HTTPException(status_code=400, detail="账号已停用")
@@ -114,12 +123,12 @@ class CheckinService:
             raise HTTPException(status_code=400, detail="账号没有可用令牌，请先登录")
 
         try:
-            result = workbuddy_billing.claim_checkin(
+            result = client.claim_checkin(
                 credential.oauth.access_token,
                 credential.platform_uid or "",
                 credential.oauth.domain,
             )
-        except workbuddy_billing.BillingError as exc:
+        except BillingError as exc:
             CheckinService._save_attempt(db, account, "failed", None, source, exc.message)
             db.commit()
             status = 401 if exc.status == 401 else 502

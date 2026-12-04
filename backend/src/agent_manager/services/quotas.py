@@ -14,7 +14,8 @@ from datetime import datetime
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from ..adapters.base import PlatformCapability, get_platform
+from ..adapters.base import BillingError, PlatformCapability, get_platform
+from ..adapters.trae import billing as trae_billing
 from ..adapters.workbuddy import billing as workbuddy_billing
 from ..models.account import Account
 from ..models.quota_snapshot import QuotaSnapshot
@@ -23,6 +24,13 @@ from .operation_logs import OperationLogService
 
 # 单次查询扫描的明细行上限：额度历史只用于还原最近状态，不做全量统计
 MAX_SCAN_ROWS = 2000
+
+# 平台 → 额度客户端。新增平台时在此登记一行，服务层不按平台名分支；
+# 三个客户端函数签名一致（令牌、uid、域），差异留在各自适配器内部。
+QUOTA_CLIENTS = {
+    "WorkBuddy": workbuddy_billing,
+    "TRAE": trae_billing,
+}
 
 
 class QuotaService:
@@ -35,7 +43,8 @@ class QuotaService:
             raise HTTPException(
                 status_code=400, detail=f"{spec.display_name} 的额度查询尚未验证，不能调用"
             )
-        if account.platform != "WorkBuddy":
+        client = QUOTA_CLIENTS.get(account.platform)
+        if client is None:
             raise HTTPException(status_code=400, detail=f"{spec.display_name} 的额度适配器未实现")
 
         payload = AccountService.credential_payload(db, account)
@@ -43,12 +52,12 @@ class QuotaService:
             raise HTTPException(status_code=400, detail="账号没有可用令牌，请先登录")
 
         try:
-            summary = workbuddy_billing.fetch_quota(
+            summary = client.fetch_quota(
                 payload.oauth.access_token,
                 payload.platform_uid or "",
                 payload.oauth.domain,
             )
-        except workbuddy_billing.BillingError as exc:
+        except BillingError as exc:
             # 失败也要留痕：额度为空时，日志是判断「没查」还是「查了失败」的唯一依据
             OperationLogService.record(
                 db,
