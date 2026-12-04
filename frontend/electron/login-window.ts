@@ -19,8 +19,40 @@ import { NetworkCapture } from './network-capture';
 const POLL_INTERVAL = 2000;
 const LOGIN_TIMEOUT = 10 * 60 * 1000;
 
-/** 会话 Cookie 的名称特征与各平台的域名特征。 */
-const SESSION_HINTS = ['keycloak', 'session', 'sid', 'token'];
+/**
+ * 会话 Cookie 的判定依据。
+ *
+ * 之前用子串匹配 sid / token，结果被埋点键误命中：`_uetsid` 含 sid、
+ * `__tea_cache_tokens_*` 含 token，登录窗口一打开就判定"已登录"并回传了一堆
+ * 埋点值。这里改成「显式名单 + 排除埋点前缀 + 值长度下限」三重条件。
+ */
+const SESSION_COOKIE_NAMES = [
+  'session',
+  'sessionid',
+  'session_id',
+  'sid_tt',
+  'sid_guard',
+  'passport',
+  'keycloak',
+  'access_token',
+  'refresh_token',
+];
+
+/** 埋点与设备指纹前缀：名字像会话，实际与登录无关。 */
+const TELEMETRY_PREFIXES = [
+  '_uet',
+  '_clck',
+  '_clsk',
+  '_gcl',
+  '__tea',
+  'ttwid',
+  'gfkadpd',
+  'sensorsdata',
+  'sajssdk',
+  'qcloud_',
+];
+
+const MIN_SESSION_VALUE_LENGTH = 8;
 const PLATFORM_DOMAINS: Record<string, string[]> = {
   WorkBuddy: ['workbuddy', 'codebuddy'],
   TRAE: ['trae'],
@@ -165,9 +197,16 @@ function platformCookies(cookies: Cookie[], platform: string): Cookie[] {
 }
 
 function hasSessionCookie(cookies: Cookie[], platform: string): boolean {
-  return platformCookies(cookies, platform).some((cookie) =>
-    SESSION_HINTS.some((hint) => cookie.name.toLowerCase().includes(hint)),
-  );
+  return platformCookies(cookies, platform).some((cookie) => {
+    const name = cookie.name.toLowerCase();
+    if (TELEMETRY_PREFIXES.some((prefix) => name.startsWith(prefix))) {
+      return false;
+    }
+    if ((cookie.value ?? '').length < MIN_SESSION_VALUE_LENGTH) {
+      return false;
+    }
+    return SESSION_COOKIE_NAMES.some((hint) => name === hint || name.includes(hint));
+  });
 }
 
 async function submitCookies(

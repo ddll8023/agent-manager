@@ -122,7 +122,7 @@ start → awaiting_user ──主进程命中会话 Cookie──→ success
 实现中的约定：
 
 - **只提交目标域 Cookie**。主进程按 `PLATFORM_DOMAINS` 过滤后再拼接 `Cookie` 头，避免把无关站点的凭据送进后端。
-- **会话 Cookie 判定靠名称特征**。`keycloak` / `session` / `sid` / `token` 任一命中即认为登录完成；平台换 Cookie 名会导致判定失效，需同步 `SESSION_HINTS`。
+- **会话 Cookie 判定是三重条件**：名称命中 `SESSION_COOKIE_NAMES` 显式名单、不以 `TELEMETRY_PREFIXES` 的开头（`_uet` / `__tea` / `ttwid` / `gfkadpd` 等埋点与设备指纹）、值长度 ≥ 8。此前用 `sid` / `token` 子串匹配，被 `_uetsid`、`__tea_cache_tokens_*` 误命中，登录窗口一打开就回传了一堆埋点值，TRAE 因此得到了无效凭据。平台换名时同步名单，不要再退回通配。
 - **窗口关闭要回报失败**。否则会话会停在 `awaiting_user` 直到设置的有效期超时，用户看到的是「一直在等待」。
 - **`success` 不等于可用**。没有有效性探测，`message` 固定写「尚未校验」。
 - **探测不应阻断登录**。`probeIdentity()` 有 3 秒超时，异常一律按「没取到」处理；它的产出只影响标识可读性。
