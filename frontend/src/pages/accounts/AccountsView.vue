@@ -169,6 +169,7 @@ import AccountFormDrawer from '../../components/AccountFormDrawer.vue';
 import LoginDialog from '../../components/LoginDialog.vue';
 import { deleteAccount, listAccounts, updateAccount } from '../../api/accounts';
 import { toLocalMinute } from '../../utils/datetime';
+import { maskIdentifier } from '../../utils/mask';
 import {
   getPlatformMeta,
   getStatusMeta,
@@ -360,17 +361,8 @@ function credentialTone(account: Account): string {
   return summary.has_secret ? 'ok' : 'mute';
 }
 
-/** 账号标识脱敏，与首页保持一致规则。 */
-function mask(identifier: string): string {
-  const at = identifier.indexOf('@');
-  if (at > 0) {
-    return `${identifier.slice(0, Math.min(2, at))}***${identifier.slice(at)}`;
-  }
-  if (identifier.length <= 4) {
-    return identifier;
-  }
-  return `${identifier.slice(0, 2)}***${identifier.slice(-2)}`;
-}
+/** 账号标识脱敏：规则集中在 utils/mask.ts，首页共用同一实现。 */
+const mask = maskIdentifier;
 
 function formatTime(value: string): string {
   return toLocalMinute(value);

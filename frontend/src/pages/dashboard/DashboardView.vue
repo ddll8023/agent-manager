@@ -147,6 +147,7 @@ import { listAccounts } from '../../api/accounts';
 import { listQuotas } from '../../api/quotas';
 import { listCheckinRecords } from '../../api/checkins';
 import { getPlatformMeta, getStatusMeta, type Account } from '../../types/account';
+import { maskIdentifier } from '../../utils/mask';
 import { formatQuota, quotaUnitLabel, type AccountQuota } from '../../types/quota';
 
 const accounts = ref<Account[]>([]);
@@ -272,17 +273,8 @@ function quotaText(accountId: string): string {
   return `${formatQuota(quota.remaining_total)} ${quotaUnitLabel(quota.snapshots[0]?.unit ?? null)}`;
 }
 
-/** 账号标识脱敏：邮箱保留前两位与域名，其余保留首尾各两位。 */
-function mask(identifier: string): string {
-  const at = identifier.indexOf('@');
-  if (at > 0) {
-    return `${identifier.slice(0, Math.min(2, at))}***${identifier.slice(at)}`;
-  }
-  if (identifier.length <= 4) {
-    return identifier;
-  }
-  return `${identifier.slice(0, 2)}***${identifier.slice(-2)}`;
-}
+/** 账号标识脱敏：规则集中在 utils/mask.ts，与账号页共用。 */
+const mask = maskIdentifier;
 
 /** 后端返回 ISO 字符串，统一裁到分钟便于表格对齐。 */
 function formatTime(value: string): string {

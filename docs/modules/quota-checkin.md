@@ -135,6 +135,14 @@ TRAE 没有 WorkBuddy 那样的插件授权接口，也不像 TRAE 早期社区�
 
 不要把令牌写进日志或诊断：诊断文本会进 `operation_logs`，写进去等于把会话凭据存成明文。
 
+### 账号标识
+
+`POST /cloudide/api/v3/trae/GetUserInfo`（`api.trae.com.cn`，只接受 POST，GET 返回 404 空体）返回 `ScreenName`、`NonPlainTextMobile`、`UserID`。标识按可读性取昵称 → 打码手机 → UserID。
+
+注意 `UserID`（16 位，如 2513934666437948）与令牌里的 `data.id`（15 位）不是同一个值，设备头必须用后者。两者混用会让领取被判设备不一致。
+
+登录提交时以平台返回值覆盖 `account_identifier`：该字段是系统专写，历史值来自 Cookie 误抓时期，必然不可信，所以不适用「仅在为空时写入」的规则。
+
 ### 额度归一化
 
 `usage_summary.total_amount` → `total`，`consumed_amount` → `used`，`total_balance` → `remaining`，`unit` 固定 `credits`，分组标识 `credit`。三者由平台分别维护，直接照抄，不做交叉校验。

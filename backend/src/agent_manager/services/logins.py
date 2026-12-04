@@ -21,8 +21,10 @@ from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from ..adapters.base import LoginMode, get_platform
+from ..adapters.base import BillingError, LoginMode, PlatformAuth, get_platform
+from ..adapters.trae import billing as trae_billing
 from ..adapters.workbuddy import oauth as workbuddy_oauth
+from ..models.account import Account
 from ..models.login_session import LoginSession
 from ..schemas.credential import CredentialKind, CredentialPayload, OAuthTokens
 from ..schemas.logins import LoginCookieSubmit, LoginFailure, LoginStart, LoginStatus
@@ -148,6 +150,13 @@ class LoginService:
                 ),
             )
 
+        # TRAE 的账号标识只能从平台接口取：窗口抓到的数据里没有昵称，
+        # 而库里可能留着误抓时期写入的历史值，因此以平台返回为准覆盖
+        if account.platform == "TRAE" and cookies:
+            identity_note = _apply_trae_profile(account, cookies, token)
+        else:
+            identity_note = ""
+
         # 账号标识为空时用探测结果补上；用户填过的值不被平台返回值覆盖
         resolved = resolve_identity(payload.identity)
         identified = bool(resolved) and not (account.account_identifier or "").strip()
@@ -174,6 +183,8 @@ class LoginService:
         ))
         if token_probes:
             detail += "；" + " | ".join(token_probes[:2])
+        if identity_note:
+            detail += f"；{identity_note}"
         OperationLogService.record(db, "login.submit", account_id=account.id, message=detail)
         db.commit()
         db.refresh(session)
@@ -350,6 +361,25 @@ def _mask_phone(value: str) -> str:
     if len(digits) < 8:
         return ""
     return f"{digits[:3]}****{digits[-4:]}"
+
+
+def _apply_trae_profile(account: Account, cookies: dict[str, str], token: str) -> str:
+    """用 TRAE 用户信息接口补账号标识与打码手机号，返回可写入日志的说明。
+
+    该字段是系统专写，历史值来自 Cookie 误抓时期，必然不可信；因此这里覆盖而不是
+    「仅在为空时写入」。查询失败不影响凭据保存，只把原因写进日志。
+    """
+    try:
+        profile = trae_billing.fetch_profile(PlatformAuth(access_token=token, cookies=cookies))
+    except BillingError as exc:
+        return f"身份查询失败：{exc.message}"
+
+    if not profile.identifier:
+        return "平台未返回可读标识"
+    account.account_identifier = profile.identifier
+    if profile.phone_hint:
+        account.phone_hint = profile.phone_hint
+    return f"账号标识已按平台更新为 {profile.identifier}"
 
 
 def _latest(*values: datetime | None) -> datetime | None:

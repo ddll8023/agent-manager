@@ -32,6 +32,7 @@ import uuid
 from ..base import (
     BillingError,
     PlatformAuth,
+    Profile,
     CheckinResult,
     CheckinStatus,
     CreditGroup,
@@ -43,6 +44,8 @@ from ..base import (
 QUOTA_URL = "https://api.trae.com.cn/trae/api/v2/pay/ide_user_ent_usage"
 CHECKIN_STATUS_URL = "https://api.trae.cn/trae/api/v2/ug/checkin_credits/status"
 CHECKIN_CLAIM_URL = "https://api.trae.cn/trae/api/v2/ug/checkin_credits/claim"
+# 用户信息接口在 api.trae.com.cn，且只接受 POST（GET 返回 404 空体）
+PROFILE_URL = "https://api.trae.com.cn/cloudide/api/v3/trae/GetUserInfo"
 
 TIMEOUT = 20
 # 站点按 UA 与客户端头区分来源；标准库默认 UA 会被拒。
@@ -91,6 +94,24 @@ def fetch_quota(auth: PlatformAuth) -> QuotaSummary:
         subscription_name=_text(pack.get("display_desc")),
         is_paid=_is_paid(data, pack),
     )
+
+
+def fetch_profile(auth: PlatformAuth) -> Profile:
+    """取账号身份。
+
+    平台返回 `ScreenName`（昵称）、真打码的 `NonPlainTextMobile` 与 `UserID`。
+    标识按可读性取昵称 → 打码手机 → UserID：昵称可能为空，手机号已由平台打码，
+    UserID 是 16 位数字、可读性最差。
+
+    注意 `UserID` 与令牌里的 `data.id` 不是同一个值（实测 2513934666437948 与
+    807457981731968），设备头要用后者，这里只回传用于展示的字段。
+    """
+    data = _request("POST", PROFILE_URL, auth, "用户信息接口", body=b"{}")
+    result = data.get("Result") if isinstance(data.get("Result"), dict) else {}
+    name = _text(result.get("ScreenName"))
+    phone = _text(result.get("NonPlainTextMobile"))
+    user_id = str(result.get("UserID") or "")
+    return Profile(identifier=name or phone or user_id, uid=user_id, phone_hint=phone)
 
 
 def fetch_checkin_status(auth: PlatformAuth) -> CheckinStatus:

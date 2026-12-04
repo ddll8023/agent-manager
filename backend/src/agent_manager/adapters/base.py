@@ -130,6 +130,19 @@ class PlatformAuth:
     domain: str | None = None
 
 
+@dataclass(frozen=True)
+class Profile:
+    """平台返回的账号身份。字段为空表示平台未提供。
+
+    `identifier` 是可直接展示的账号标识，由适配器按各平台的可读性排序选取；
+    `uid` 是平台内部标识，仅用于设备头等调用，不直接展示。
+    """
+
+    identifier: str = ""
+    uid: str = ""
+    phone_hint: str | None = None
+
+
 class BillingError(Exception):
     """额度或签到调用失败。message 可直接作为界面提示。
 
