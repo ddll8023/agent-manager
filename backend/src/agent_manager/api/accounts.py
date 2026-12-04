@@ -21,6 +21,7 @@ def platform_options():
             display_name=spec.display_name,
             login_modes=list(spec.login_modes),
             capabilities=list(spec.capabilities),
+            verified_capabilities=list(spec.verified_capabilities),
             login_url=spec.login_url,
         )
         for spec in list_platforms()

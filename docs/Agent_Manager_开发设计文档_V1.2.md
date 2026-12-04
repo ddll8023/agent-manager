@@ -1,10 +1,10 @@
 # Agent Manager 开发设计文档
 
-V1.1 · 正式版
+V1.2 · 正式版
 
 | 项目属性 | 当前信息 |
 | --- | --- |
-| 文档版本 | V1.1 |
+| 文档版本 | V1.2 |
 | 文档状态 | 正式版，与实现同步维护 |
 | 创建日期 | 2026-12-03 |
 | 最后更新 | 2026-12-04 |
@@ -44,9 +44,10 @@ V1.1 · 正式版
 | Phase 1 基础框架 | Vue 3 + FastAPI 骨架、SQLite、前后端通信 | 已完成 | 100% | 六页路由、统一响应、错误出口、构建与接口实测 |
 | Phase 2 账号管理 | 增删改查、启用停用、凭据加密、有效性检测 | 进行中 | 约 85% | 仅账号有效性检测未实现，依赖平台接口 |
 | Phase 2.5 桌面外壳与登录 | Electron 主进程、便携数据目录、登录窗口、登录会话 | 已完成 | 100% | 两条采集通道均落库；未做凭据有效性校验 |
-| Phase 3 WorkBuddy 适配 | 验证、额度、签到 | 未开始 | 0% | 待验证平台接口；有效性检测随此阶段落地 |
+| Phase 3 数据地基 | 额度、签到、日志、设置四张表；适配器验证标记；日志与设置链路 | 已完成 | 100% | 表结构与接口就位；额度、签到无平台适配器，接口未开 |
+| Phase 3.1 WorkBuddy 适配 | 验证、额度、签到 | 未开始 | 0% | 阻塞于平台接口验证，无可测凭据 |
 | Phase 4 TRAE 适配 | 版本确认、认证、额度、签到 | 未开始 | 0% | 站点与账号体系未确定 |
-| Phase 5 统一管理 | 首页汇总、批量刷新与签到、调度、日志 | 未开始 | 约 15% | 首页仅做账号数据聚合 |
+| Phase 5 统一管理 | 首页汇总、批量刷新与签到、调度 | 未开始 | 约 15% | 首页仅做账号数据聚合；调度器未引入 |
 | Phase 6 完善发布 | 备份恢复、异常处理、安全检查、测试、启动与打包 | 部分完成 | 约 50% | 启动脚本、PyInstaller、便携 zip、应用图标已就绪；备份、安全检查、自动化测试未做 |
 
 ## 2.2 模块状态
@@ -56,10 +57,10 @@ V1.1 · 正式版
 | 首页总览 | 可用 | 无专用接口 | 部分可用 | 前端聚合账号接口；额度、签到显示「未接入」 |
 | 账号管理 | 可用 | 已实现 | 可用 | 增删改查、启用停用、备注、凭据加密；缺有效性检测 |
 | 登录与凭据采集 | 可用 | 已实现 | 可用 | 桌面分区窗口登录、Cookie 粘贴；`success` 不代表凭据可用 |
-| 额度管理 | 占位 | 无 | 未开始 | 无表、无接口 |
-| 签到管理 | 占位 | 无 | 未开始 | 无表、无接口、无调度 |
-| 操作日志 | 占位 | 无 | 未开始 | 账号增删改当前也不写日志 |
-| 系统设置 | 占位 | 无 | 未开始 | 无 settings 表与配置接口 |
+| 额度管理 | 占位 | 无 | 未开始 | 表已建，无接口、无适配器 |
+| 签到管理 | 占位 | 无 | 未开始 | 表已建，无接口、无适配器、无调度 |
+| 操作日志 | 可用 | 已实现 | 可用 | 账号、登录、设置三类操作自动写入；分页、筛选、详情 |
+| 系统设置 | 可用 | 已实现 | 可用 | 登录会话有效期一项真实生效；运行信息只读展示 |
 
 ## 2.3 已验证链路
 
@@ -69,12 +70,15 @@ V1.1 · 正式版
 2. 账号接口：`POST /api/v1/accounts/list`、`/accounts/platforms` 返回统一结构，启动时按 Model 建表。
 3. 打包态启动：PyInstaller onedir + electron-builder 产物可打开窗口，后端托管随包前端，渲染层正常取数。
 4. 构建链：`npm run build`（vue-tsc + vite + tsc）通过；便携 zip 可产出。
+5. 日志与设置（Phase 3，服务层脚本实测 15 项断言全通过）：账号增改删与登录发起各写一条日志；`settings` 默认值回落、越界与未登记键返回 400；登录会话有效期取自设置。
 
 ## 2.4 未开始与阻塞
 
-- 额度、签到、日志、设置无数据表与接口，无调度器（APScheduler 未引入）。
+- 额度、签到有表无接口：缺平台适配器，`verified_capabilities` 为空，接口不开放。
+- 无调度器（APScheduler 未引入），自动签到与定时刷新无法落地。
 - 账号有效性检测依赖平台接口，未实现。
 - 平台适配器目录（`adapters/workbuddy`、`adapters/trae`）尚不存在，仅 `base.py` 的平台声明。
+- 备份、恢复、代码签名、自动化测试未开始。
 
 # 3. 系统设计
 
@@ -109,11 +113,11 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 
 平台差异集中在 `adapters/base.py` 的静态声明：`login_modes`（manual / cookie / external）与 `capabilities`（login / quota / checkin）。界面按声明渲染登录入口；未登记的平台在创建账号时直接拒绝。
 
-当前两平台均声明了 `quota` 与 `checkin`，但适配器未实现、接口未验证。该声明不得作为能力可用的依据；验证通过前，未验证能力按不具备处理。
+`capabilities` 只表示「平台自身具备什么」，来自产品文档与站点观察；`verified_capabilities` 表示「本机实测通过什么」，当前两个平台均为空集。两者必须分开读：把声明当实现用，界面就会渲染出必然失败的按钮。额度与签到在适配器落地并实测通过前，按不具备处理，`/accounts/platforms` 的 `verified_capabilities` 是唯一判断依据。
 
 ## 3.4 前端信息架构
 
-六条路由：`/dashboard`、`/accounts`、`/quotas`、`/checkins`、`/logs`、`/settings`。首页与账号页可用，其余四页复用占位组件并标注所属阶段。
+六条路由：`/dashboard`、`/accounts`、`/quotas`、`/checkins`、`/logs`、`/settings`。首页、账号、日志、设置四页可用；额度、签到两页复用占位组件并标注所属阶段。
 
 # 4. 数据模型
 
@@ -160,16 +164,21 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 
 会话只保存过程状态，不保存凭据。终态不可变，超时由读取时兜底改写。`verifying` 保留未用，当前没有有效性探测。
 
-## 4.4 待建表
+## 4.4 额度、签到、日志、设置
 
 | 表 | 用途 | 关键字段 |
 | --- | --- | --- |
 | quota_snapshots | 每次刷新保存一条额度快照 | account_id、quota_type、total、remaining、used、unit、expires_at、fetched_at |
-| checkin_records | 签到尝试记录，保留多次结果 | account_id、status、reward_value/unit、source、message、attempted_at |
+| checkin_records | 签到尝试记录，成功与失败都保留 | account_id、status、reward_value/reward_unit、source、message、attempted_at |
 | operation_logs | 系统操作与异常 | account_id、operation、status、message、created_at |
-| settings | 系统配置键值 | key、value、updated_at |
+| settings | 系统配置键值，值为字符串 | key、value、updated_at |
 
-平台未返回的数据允许为空，不推算、不伪造。
+四条设计约束：
+
+1. 平台未返回的数据允许为空，不推算、不伪造。额度字段为 NULL 表示未知，写 0 会与「确实没有剩余」混淆。
+2. 额度快照只追加不覆盖，历史变化只能靠时间序列还原。
+3. 操作日志与主操作同事务写入，主操作回滚时日志一并回滚；`message` 不写凭据内容，且截断到 500 字。
+4. `settings` 只登记有消费者的配置项，当前仅 `login_session_ttl_minutes`（登录会话有效期，整数 1–1440，默认 10）。未登记的键在保存时直接 400，界面因此不会出现改了也不生效的开关。
 
 # 5. 接口
 
@@ -190,6 +199,11 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 | POST | /logins/fail | 外壳回报失败或超时 |
 | POST | /logins/poll | 查询会话状态 |
 | POST | /logins/cancel | 取消会话 |
+| POST | /logs/list | 日志分页查询，筛选条件走请求体 |
+| POST | /logs/operations | 操作类型选项，供筛选下拉 |
+| POST | /logs/detail | 单条日志详情 |
+| POST | /settings/list | 配置项与本地运行信息 |
+| POST | /settings/save | 按 key 保存配置，返回完整列表 |
 
 ## 5.2 待实现
 
@@ -197,9 +211,8 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 | --- | --- | --- |
 | 首页 | /dashboard/summary、/dashboard/accounts | 额度与签到数据 |
 | 账号 | /accounts/verify | 平台接口 |
-| 额度 | /quotas、/accounts/{id}/quota、/accounts/{id}/quota/refresh、/quotas/refresh、/accounts/{id}/quota/history | quota_snapshots、HTTPX |
-| 签到 | /checkins、/accounts/{id}/checkin、/checkins/batch、/checkins/history、/checkins/settings、/checkins/settings/save | checkin_records、调度 |
-| 日志 | /logs、/logs/detail | operation_logs |
+| 额度 | /quotas、/accounts/{id}/quota、/accounts/{id}/quota/refresh、/quotas/refresh、/accounts/{id}/quota/history | 平台适配器、quota_snapshots、HTTPX |
+| 签到 | /checkins、/accounts/{id}/checkin、/checkins/batch、/checkins/history、/checkins/settings、/checkins/settings/save | 平台适配器、checkin_records、调度 |
 
 # 6. 安全
 
@@ -239,12 +252,12 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 | 9 | 批量签到 | P1 | 未达成 |
 | 10 | 自动签到 | P1 | 未达成 |
 | 11 | 额度历史 | P1 | 未达成 |
-| 12 | 操作日志 | P1 | 未达成 |
+| 12 | 操作日志 | P1 | 已达成 |
 | 13 | 数据备份恢复 | P1 | 未达成 |
 
 ## 8.2 测试现状
 
-仓库无自动化测试。已完成的手工冒烟覆盖：开发态启动与退出、账号接口读写、打包产物启动、构建链。未覆盖：登录窗口实际登录与 Cookie 提交、会话状态机、凭据有效性、异常与超时路径。
+仓库无自动化测试。已完成的手工冒烟覆盖：开发态启动与退出、账号接口读写、打包产物启动、构建链、日志与设置的 15 项服务层断言（临时脚本，未入库）。未覆盖：登录窗口实际登录与 Cookie 提交、会话状态机、凭据有效性、异常与超时路径、日志页与设置页的界面回归。
 
 # 9. 风险与待确认
 
@@ -258,5 +271,6 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
+| V1.2 | 2026-12-04 | Phase 3 数据地基：新增 quota_snapshots、checkin_records、operation_logs、settings 四表；平台声明拆出 `verified_capabilities`；操作日志与系统设置两条链路打通（含前端页面）；登录会话有效期改为读设置 |
 | V1.1 | 2026-12-04 | 转为正式版：删除初稿的探索性内容与重复章节，聚焦实现与进度；补充 `login_sessions`、`/logins` 接口、桌面外壳、打包与图标、验收与测试现状 |
 | V1.0 | 2026-12-03 | 初稿，明确产品方向、功能范围与技术路线 |

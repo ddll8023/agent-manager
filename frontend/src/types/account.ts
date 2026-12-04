@@ -95,6 +95,9 @@ export interface PlatformInfo {
   key: string;
   display_name: string;
   login_modes: LoginMode[];
+  /** 平台自身具备的能力，属于声明 */
   capabilities: string[];
+  /** 本机实测通过的能力；不在其中的能力不得渲染成可用功能 */
+  verified_capabilities: string[];
   login_url: string | null;
 }

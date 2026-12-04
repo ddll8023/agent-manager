@@ -50,10 +50,15 @@ class AccountRead(AccountBase):
 
 
 class PlatformRead(BaseModel):
-    """平台声明出参，供前端按平台渲染可用的登录方式。"""
+    """平台声明出参，供前端按平台渲染可用的登录方式。
+
+    `capabilities` 是平台声明，`verified_capabilities` 是本机实测通过的子集；
+    界面用后者决定额度、签到入口是否可点，未验证能力不得渲染成可用功能。
+    """
 
     key: str
     display_name: str
     login_modes: list[LoginMode]
     capabilities: list[PlatformCapability]
+    verified_capabilities: list[PlatformCapability] = []
     login_url: Optional[str] = None

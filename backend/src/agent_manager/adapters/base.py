@@ -5,8 +5,12 @@
 界面按声明取用，不按平台名散落分支。新增平台时先登记，再让调用方按声明
 分支；平台专属逻辑追加同名子包，其能力必须与这里的声明一致。
 
-`login_modes` 已被 `/accounts/platforms` 与登录弹窗消费；`capabilities`
-尚未被调度使用，额度与签到接入后才会读取。
+`capabilities` 是「平台自身具备什么」，来自产品文档与站点观察，属于声明；
+`verified_capabilities` 是「本机实测通过什么」，只能由真实调用成功来填。
+两者必须分开：把声明当实现用，界面就会渲染出必然失败的按钮。
+
+`login_modes` 已被 `/accounts/platforms` 与登录弹窗消费；额度与签到的
+能力目前只有声明、没有实现，`verified_capabilities` 为空即表示两者均未验证。
 """
 from dataclasses import dataclass
 from enum import Enum
@@ -40,6 +44,8 @@ class PlatformSpec:
     display_name: str
     login_modes: tuple[LoginMode, ...]
     capabilities: frozenset[PlatformCapability]
+    # 已在本机实测通过的能力；空集表示全部未验证，调用方按不具备处理
+    verified_capabilities: frozenset[PlatformCapability] = frozenset()
     login_url: str | None = None
 
 
@@ -53,6 +59,8 @@ PLATFORMS: dict[str, PlatformSpec] = {
             PlatformCapability.QUOTA,
             PlatformCapability.CHECKIN,
         }),
+        # 额度与签到接口未实测，登录未做端到端回归，故无已验证项
+        verified_capabilities=frozenset(),
         login_url="https://www.workbuddy.cn",
     ),
     "TRAE": PlatformSpec(
@@ -65,6 +73,8 @@ PLATFORMS: dict[str, PlatformSpec] = {
             PlatformCapability.QUOTA,
             PlatformCapability.CHECKIN,
         }),
+        # 站点与账号体系尚未确认，同 WorkBuddy 一样无已验证项
+        verified_capabilities=frozenset(),
         login_url="https://www.trae.cn",
     ),
 }

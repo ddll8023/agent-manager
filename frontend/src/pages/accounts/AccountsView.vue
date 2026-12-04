@@ -32,7 +32,10 @@
     <section class="panel am-card">
       <div v-if="!accounts.length && !loading" class="empty-state">
         <p class="empty-title">还没有账号</p>
-        <p class="empty-desc">添加 WorkBuddy 或 TRAE 账号后，首页会汇总账号状态与平台分布。</p>
+        <p class="empty-desc">
+          添加 WorkBuddy 或 TRAE 账号后，点击行内「登录」在独立窗口中完成平台登录，
+          凭据加密保存在本地。
+        </p>
         <button class="am-btn am-btn--primary" @click="openCreate">添加第一个账号</button>
       </div>
 
@@ -89,7 +92,7 @@
       </table>
     </section>
 
-    <AccountFormDrawer v-model:visible="drawerVisible" :account="editing" @saved="load" />
+    <AccountFormDrawer v-model:visible="drawerVisible" :account="editing" @saved="onSaved" />
     <LoginDialog v-model:visible="loginVisible" :account="loginAccount" @saved="load" />
 
     <el-dialog
@@ -158,6 +161,17 @@ async function load(): Promise<void> {
 }
 
 onMounted(load);
+
+/** 新建成功后直接打开登录弹窗：凭据采集是通往额度与签到的必经动作。 */
+async function onSaved(created?: Account): Promise<void> {
+  await load();
+  if (!created) {
+    return;
+  }
+  ElMessage.info(`账号「${created.name}」已创建，接着完成登录`);
+  loginAccount.value = accounts.value.find((item) => item.id === created.id) ?? created;
+  loginVisible.value = true;
+}
 
 function openCreate(): void {
   editing.value = null;

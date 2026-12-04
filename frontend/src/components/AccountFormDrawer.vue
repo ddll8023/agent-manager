@@ -44,7 +44,7 @@
           type="password"
           show-password
           autocomplete="new-password"
-          :placeholder="isEdit ? '留空则不修改现有凭据' : '可稍后在编辑中补充'"
+          :placeholder="isEdit ? '留空则不修改现有凭据' : '可留空，创建后直接登录采集'"
         />
       </el-form-item>
 
@@ -87,7 +87,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:visible': [value: boolean];
-  saved: [];
+  /** 新建时带回新账号，供调用方引导下一步登录；编辑时为 undefined */
+  saved: [created?: Account];
 }>();
 
 const formRef = ref<FormInstance>();
@@ -121,7 +122,7 @@ const rules: FormRules = {
 const hint = computed(() =>
   isEdit.value
     ? '平台不可修改；凭据不回显，留空表示保持不变。'
-    : '凭据会加密保存在本地，也可以先创建账号、之后再补充。',
+    : '账号创建后可直接打开登录窗口完成平台登录；下方凭据为手工兜底，可留空。',
 );
 
 /** 已录入凭据的来源与时间，只在编辑态展示；不回显任何凭据内容。 */
@@ -186,6 +187,7 @@ async function submit(): Promise<void> {
 
   saving.value = true;
   try {
+    let created: Account | undefined;
     if (props.account) {
       await updateAccount(props.account.id, {
         name,
@@ -195,7 +197,7 @@ async function submit(): Promise<void> {
       });
       ElMessage.success('账号已更新');
     } else {
-      await createAccount({
+      created = await createAccount({
         platform: form.platform,
         name,
         account_identifier: identifier,
@@ -205,7 +207,7 @@ async function submit(): Promise<void> {
       ElMessage.success('账号已创建');
     }
     innerVisible.value = false;
-    emit('saved');
+    emit('saved', created);
   } catch (error) {
     ElMessage.error(`保存失败：${(error as Error).message}`);
   } finally {

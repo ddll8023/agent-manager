@@ -23,8 +23,11 @@ from ..models.login_session import LoginSession
 from ..schemas.credential import CredentialKind, CredentialPayload
 from ..schemas.logins import LoginCookieSubmit, LoginFailure, LoginStart, LoginStatus
 from .accounts import AccountService
+from .operation_logs import OperationLogService
+from .settings import SettingsService
 
-SESSION_TTL = timedelta(minutes=10)
+# 会话有效期由系统设置 `login_session_ttl_minutes` 提供，不再有模块级常量：
+# 同一事实只在一处维护。
 
 # 两种通道最终都由外部提交 Cookie，写入路径相同
 SUBMIT_MODES = {LoginMode.COOKIE.value, LoginMode.EXTERNAL.value}
@@ -62,9 +65,16 @@ class LoginService:
                 if payload.mode == LoginMode.EXTERNAL
                 else "粘贴浏览器中的会话 Cookie 后提交"
             ),
-            expires_at=datetime.utcnow() + SESSION_TTL,
+            expires_at=datetime.utcnow()
+            + timedelta(minutes=SettingsService.get_int(db, "login_session_ttl_minutes")),
         )
         db.add(session)
+        OperationLogService.record(
+            db,
+            "login.start",
+            account_id=account.id,
+            message=f"发起 {payload.mode.value} 登录「{account.name}」",
+        )
         db.commit()
         db.refresh(session)
         return session
@@ -88,6 +98,12 @@ class LoginService:
         )
         session.status = LoginStatus.SUCCESS.value
         session.message = "凭据已保存，尚未校验"
+        OperationLogService.record(
+            db,
+            "login.submit",
+            account_id=account.id,
+            message=f"凭据已保存（{len(cookies)} 项 Cookie），尚未校验",
+        )
         db.commit()
         db.refresh(session)
         return session
@@ -103,6 +119,13 @@ class LoginService:
         )
         session.failure_reason = reason.value
         session.message = message[:300]
+        OperationLogService.record(
+            db,
+            "login.fail",
+            status="failed",
+            account_id=session.account_id,
+            message=f"{reason.value}: {message}",
+        )
         db.commit()
         db.refresh(session)
         return session
@@ -122,6 +145,13 @@ class LoginService:
             session.status = LoginStatus.EXPIRED.value
             session.failure_reason = LoginFailure.EXPIRED.value
             session.message = "登录超时，请重新发起"
+            OperationLogService.record(
+                db,
+                "login.fail",
+                status="failed",
+                account_id=session.account_id,
+                message="登录超时",
+            )
             db.commit()
             db.refresh(session)
         return session
@@ -134,6 +164,12 @@ class LoginService:
             return session
         session.status = LoginStatus.EXPIRED.value
         session.message = "已取消"
+        OperationLogService.record(
+            db,
+            "login.cancel",
+            account_id=session.account_id,
+            message="用户取消登录",
+        )
         db.commit()
         db.refresh(session)
         return session

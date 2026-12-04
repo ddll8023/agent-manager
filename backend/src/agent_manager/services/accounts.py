@@ -17,6 +17,7 @@ from ..models.credential import Credential
 from ..schemas.accounts import AccountCreate, AccountRead, AccountUpdate
 from ..schemas.credential import CredentialPayload, CredentialSummary
 from . import credentials as credential_store
+from .operation_logs import OperationLogService
 
 
 class AccountService:
@@ -81,6 +82,12 @@ class AccountService:
         db.add(db_account)
         if account_in.credential:
             AccountService.save_credential(db, db_account, CredentialPayload(secret=account_in.credential))
+        OperationLogService.record(
+            db,
+            "account.create",
+            account_id=db_account.id,
+            message=f"新增账号「{db_account.name}」（{db_account.platform}）",
+        )
         db.commit()
         db.refresh(db_account)
         return db_account
@@ -104,6 +111,17 @@ class AccountService:
             setattr(account, key, value)
         if account_in.credential is not None:
             AccountService.save_credential(db, account, CredentialPayload(secret=account_in.credential))
+
+        # 只记录字段名，不记录字段值：notes 与 account_identifier 都可能含敏感信息
+        changed = sorted(update_data)
+        if account_in.credential is not None:
+            changed.append("credential")
+        OperationLogService.record(
+            db,
+            "account.update",
+            account_id=account.id,
+            message=f"修改账号「{account.name}」，字段：{', '.join(changed) or '无'}",
+        )
         db.commit()
         db.refresh(account)
         return account
@@ -115,5 +133,12 @@ class AccountService:
             credential = db.get(Credential, account.credential_id)
             if credential:
                 db.delete(credential)
+        # 账号删除后日志里的 account_id 无法再反查名称，把名称写进 message
+        OperationLogService.record(
+            db,
+            "account.delete",
+            account_id=account.id,
+            message=f"删除账号「{account.name}」（{account.platform}）及其凭据",
+        )
         db.delete(account)
         db.commit()
