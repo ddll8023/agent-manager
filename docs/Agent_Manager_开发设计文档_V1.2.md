@@ -43,7 +43,7 @@ V1.2 · 正式版
 | --- | --- | --- | --- | --- |
 | Phase 1 基础框架 | Vue 3 + FastAPI 骨架、SQLite、前后端通信 | 已完成 | 100% | 六页路由、统一响应、错误出口、构建与接口实测 |
 | Phase 2 账号管理 | 增删改查、启用停用、凭据加密、有效性检测 | 进行中 | 约 85% | 仅账号有效性检测未实现，依赖平台接口 |
-| Phase 2.5 桌面外壳与登录 | Electron 主进程、便携数据目录、登录窗口、登录会话 | 已完成 | 100% | 两条采集通道均落库；未做凭据有效性校验 |
+| Phase 2.5 桌面外壳与登录 | Electron 主进程、便携数据目录、登录窗口、登录会话 | 已完成 | 100% | 登录窗口采集链路已落库；未做凭据有效性校验 |
 | Phase 3 数据地基 | 额度、签到、日志、设置四张表；适配器验证标记；日志与设置链路 | 已完成 | 100% | 表结构与接口就位；额度、签到无平台适配器，接口未开 |
 | Phase 3.1 WorkBuddy 适配 | 验证、额度、签到 | 未开始 | 0% | 阻塞于平台接口验证，无可测凭据 |
 | Phase 4 TRAE 适配 | 版本确认、认证、额度、签到 | 未开始 | 0% | 站点与账号体系未确定 |
@@ -56,7 +56,7 @@ V1.2 · 正式版
 | --- | --- | --- | --- | --- |
 | 首页总览 | 可用 | 无专用接口 | 部分可用 | 前端聚合账号接口；额度、签到显示「未接入」 |
 | 账号管理 | 可用 | 已实现 | 可用 | 增删改查、启用停用、备注、凭据加密；缺有效性检测 |
-| 登录与凭据采集 | 可用 | 已实现 | 可用 | 桌面分区窗口登录、Cookie 粘贴；`success` 不代表凭据可用 |
+| 登录与凭据采集 | 可用 | 已实现 | 可用 | 仅桌面分区窗口登录一条通道；`success` 不代表凭据可用 |
 | 额度管理 | 占位 | 无 | 未开始 | 表已建，无接口、无适配器 |
 | 签到管理 | 占位 | 无 | 未开始 | 表已建，无接口、无适配器、无调度 |
 | 操作日志 | 可用 | 已实现 | 可用 | 账号、登录、设置三类操作自动写入；分页、筛选、详情 |
@@ -111,9 +111,9 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 
 ## 3.3 平台接入边界
 
-平台差异集中在 `adapters/base.py` 的静态声明：`login_modes`（cookie / external）与 `capabilities`（login / quota / checkin）。界面按声明渲染登录入口；未登记的平台在创建账号时直接拒绝。
+平台差异集中在 `adapters/base.py` 的静态声明：`login_modes`（当前仅 external）与 `capabilities`（login / quota / checkin）。界面按声明渲染登录入口；未登记的平台在创建账号时直接拒绝。
 
-`manual` 已停用：账号表单只建账号本身，不接受凭据录入，凭据一律由登录通道采集后写入。枚举值保留在 `LoginMode` 里，因为 `login_sessions.mode` 存历史取值。
+`manual` 与 `cookie` 两种人工通道均已停用：账号表单不接收凭据，登录弹窗也不再提供 Cookie 粘贴，凭据只能由登录窗口采集。`LoginMode` 只保留 `external`，因此 `/logins/start` 传入其他值直接 422；`LoginRead.mode` 按字符串返回，用于读回历史记录的 `manual` / `cookie` 取值。
 
 `capabilities` 只表示「平台自身具备什么」，来自产品文档与站点观察；`verified_capabilities` 表示「本机实测通过什么」，当前两个平台均为空集。两者必须分开读：把声明当实现用，界面就会渲染出必然失败的按钮。额度与签到在适配器落地并实测通过前，按不具备处理，`/accounts/platforms` 的 `verified_capabilities` 是唯一判断依据。
 
@@ -157,11 +157,11 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 | --- | --- | --- |
 | id | TEXT | 主键 |
 | platform / account_id | TEXT | 平台与账号 |
-| mode | TEXT | external / cookie；historical 记录可能为 manual |
+| mode | TEXT | 当前只写 external；历史记录可能为 manual / cookie |
 | status | TEXT | pending / awaiting_user / verifying / success / failed / expired |
 | failure_reason | TEXT | expired / risk_blocked / credential_invalid / network |
 | message | TEXT | 结果描述 |
-| expires_at | DATETIME | 过期时间，默认 10 分钟 |
+| expires_at | DATETIME | 过期时间，取自设置 `login_session_ttl_minutes`，默认 10 分钟 |
 | created_at / updated_at | DATETIME | 时间戳 |
 
 会话只保存过程状态，不保存凭据。终态不可变，超时由读取时兜底改写。`verifying` 保留未用，当前没有有效性探测。
@@ -197,7 +197,7 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 | POST | /accounts/update | 修改账号名称、标识、状态、启用与备注 |
 | POST | /accounts/delete | 删除账号并清理凭据 |
 | POST | /logins/start | 发起登录会话 |
-| POST | /logins/submit | 提交 Cookie 并写入凭据 |
+| POST | /logins/submit | 主进程回传窗口中的 Cookie 并写入凭据 |
 | POST | /logins/fail | 外壳回报失败或超时 |
 | POST | /logins/poll | 查询会话状态 |
 | POST | /logins/cancel | 取消会话 |
@@ -273,6 +273,6 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
-| V1.2 | 2026-12-04 | Phase 3 数据地基：新增 quota_snapshots、checkin_records、operation_logs、settings 四表；平台声明拆出 `verified_capabilities`；操作日志与系统设置两条链路打通（含前端页面）；登录会话有效期改为读设置；停用 manual 手工凭据，账号接口不再接收 `credential` |
+| V1.2 | 2026-12-04 | Phase 3 数据地基：新增 quota_snapshots、checkin_records、operation_logs、settings 四表；平台声明拆出 `verified_capabilities`；操作日志与系统设置两条链路打通（含前端页面）；登录会话有效期改为读设置；停用 manual 与 cookie 两种人工凭据通道，账号接口不再接收 `credential`，登录仅保留桌面窗口 |
 | V1.1 | 2026-12-04 | 转为正式版：删除初稿的探索性内容与重复章节，聚焦实现与进度；补充 `login_sessions`、`/logins` 接口、桌面外壳、打包与图标、验收与测试现状 |
 | V1.0 | 2026-12-03 | 初稿，明确产品方向、功能范围与技术路线 |

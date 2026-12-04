@@ -5,9 +5,9 @@
 凭据只在这里写入一次，且统一经 `AccountService.save_credential()`，不直接操作
 credentials 表。
 
-两条通道都由外部完成采集：
-- `external`：Electron 主进程开独立分区窗口登录平台，拿到会话 Cookie 后回调；
-- `cookie`：用户在已登录的浏览器里复制 Cookie 粘贴进来。
+采集通道只有一条：Electron 主进程开独立分区窗口登录平台，拿到会话 Cookie 后
+回调 `/logins/submit`。手工录入凭据与用户自行粘贴 Cookie 的入口均已停用，
+`submit_cookie` 只服务于登录窗口的回传，不是人工入口。
 
 后端不启动任何浏览器，也不接触平台登录页。
 """
@@ -28,9 +28,6 @@ from .settings import SettingsService
 
 # 会话有效期由系统设置 `login_session_ttl_minutes` 提供，不再有模块级常量：
 # 同一事实只在一处维护。
-
-# 两种通道最终都由外部提交 Cookie，写入路径相同
-SUBMIT_MODES = {LoginMode.COOKIE.value, LoginMode.EXTERNAL.value}
 
 TERMINAL_STATUSES = {
     LoginStatus.SUCCESS.value,
@@ -60,11 +57,7 @@ class LoginService:
             account_id=account.id,
             mode=payload.mode.value,
             status=LoginStatus.AWAITING_USER.value,
-            message=(
-                "请在登录窗口完成登录"
-                if payload.mode == LoginMode.EXTERNAL
-                else "粘贴浏览器中的会话 Cookie 后提交"
-            ),
+            message="请在登录窗口完成登录",
             expires_at=datetime.utcnow()
             + timedelta(minutes=SettingsService.get_int(db, "login_session_ttl_minutes")),
         )
@@ -85,7 +78,8 @@ class LoginService:
         session = LoginService.get(db, payload.session_id)
         if session.status in TERMINAL_STATUSES:
             raise HTTPException(status_code=400, detail="Login session already finished")
-        if session.mode not in SUBMIT_MODES:
+        # 只有登录窗口发起的会话才接受回传；历史 cookie / manual 会话不再接收
+        if session.mode != LoginMode.EXTERNAL.value:
             raise HTTPException(status_code=400, detail="This session does not accept cookies")
 
         cookies = _parse_cookies(payload.cookie)

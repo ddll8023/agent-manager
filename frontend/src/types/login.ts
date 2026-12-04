@@ -2,8 +2,8 @@
  * 登录会话类型，字段与 backend/src/agent_manager/schemas/logins.py 对齐。
  */
 
-/** 登录方式，与后端 adapters.base.LoginMode 一致。external 由桌面外壳开窗口完成。 */
-export type LoginMode = 'manual' | 'cookie' | 'external';
+/** 登录方式。当前只有 external：由桌面外壳开窗口登录，其余方式已停用。 */
+export type LoginMode = 'external';
 
 /** 会话状态。 */
 export type LoginStatus =
@@ -21,7 +21,8 @@ export interface LoginSession {
   id: string;
   platform: string;
   account_id: string | null;
-  mode: LoginMode;
+  /** 历史会话可能是 manual / cookie，按字符串接收，不做枚举约束 */
+  mode: string;
   status: LoginStatus;
   failure_reason: LoginFailure | null;
   message: string | null;

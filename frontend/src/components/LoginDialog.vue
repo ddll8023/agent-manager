@@ -1,7 +1,7 @@
 <!--
   账号登录弹窗。
-  桌面态调主进程打开独立分区窗口登录平台，Cookie 由主进程读取后回传后端；
-  浏览器态没有该能力，提示改用桌面应用。
+  凭据只能由登录窗口采集：桌面态调主进程打开独立分区窗口登录平台，
+  Cookie 由主进程读取后回传后端；浏览器态没有该能力，提示改用桌面应用。
 -->
 <template>
   <el-dialog
@@ -23,7 +23,14 @@
       <p class="login-desc">当前未做有效性校验，额度与签到接入时再验证。</p>
     </div>
 
-    <div v-else-if="isExternal" class="external-area">
+    <div v-else-if="unsupported" class="login-result login-result--err">
+      <p class="login-title">该平台未声明登录窗口</p>
+      <p class="login-desc">
+        凭据只能通过登录窗口采集，该平台当前没有可用的登录方式，请检查平台声明。
+      </p>
+    </div>
+
+    <div v-else class="external-area">
       <p class="login-desc">
         点击下方按钮打开登录窗口，在其中完成登录；成功后窗口自动关闭并保存凭据。
       </p>
@@ -40,27 +47,9 @@
       </p>
     </div>
 
-    <div v-else class="cookie-area">
-      <el-input
-        v-model="cookieText"
-        type="textarea"
-        :rows="5"
-        placeholder="粘贴浏览器中的 Cookie，如 sessionid=xxx; uid=yyy"
-      />
-      <p class="login-desc">在已登录的浏览器里打开开发者工具 → 应用 → Cookie，复制名称与值。</p>
-    </div>
-
     <template #footer>
       <div class="login-actions">
         <el-button @click="innerVisible = false">{{ succeeded ? '完成' : '取消' }}</el-button>
-        <el-button
-          v-if="!isExternal && !succeeded && !failed"
-          type="primary"
-          :loading="submitting"
-          @click="submit"
-        >
-          保存凭据
-        </el-button>
       </div>
     </template>
   </el-dialog>
@@ -70,7 +59,7 @@
 import { computed, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { getPlatforms } from '../api/accounts';
-import { cancelLogin, pollLogin, startLogin, submitCookie } from '../api/logins';
+import { cancelLogin, pollLogin, startLogin } from '../api/logins';
 import type { Account, PlatformInfo } from '../types/account';
 import { LOGIN_FAILURE_LABELS, LOGIN_TERMINAL_STATUSES, type LoginSession } from '../types/login';
 
@@ -86,10 +75,8 @@ const emit = defineEmits<{
 }>();
 
 const session = ref<LoginSession | null>(null);
-const cookieText = ref('');
 const starting = ref(false);
-const submitting = ref(false);
-/** 当前平台的声明，决定用外部窗口还是粘贴 Cookie。 */
+/** 当前平台的声明，用于确认是否提供登录窗口。 */
 const platformSpec = ref<PlatformInfo | null>(null);
 
 let timer: number | undefined;
@@ -101,8 +88,10 @@ const innerVisible = computed({
   set: (value: boolean) => emit('update:visible', value),
 });
 
-/** 平台声明 external 时走桌面登录窗口；其余退回 Cookie 粘贴。 */
-const isExternal = computed(() => Boolean(platformSpec.value?.login_modes.includes('external')));
+/** 声明已加载但未包含 external：说明该平台接入方式变了，直接说明而不是静默留白。 */
+const unsupported = computed(
+  () => platformSpec.value !== null && !platformSpec.value.login_modes.includes('external'),
+);
 const waiting = computed(
   () => session.value?.status === 'awaiting_user' || session.value?.status === 'pending',
 );
@@ -131,7 +120,6 @@ watch(
 
 async function open(): Promise<void> {
   session.value = null;
-  cookieText.value = '';
   await loadSpec();
 }
 
@@ -163,7 +151,8 @@ async function loadSpec(): Promise<void> {
     const platforms = await getPlatforms();
     platformSpec.value = platforms.find((item) => item.key === props.account?.platform) ?? null;
   } catch {
-    // 声明不可用时退回 Cookie 粘贴
+    // 声明拉取失败时按不支持处理，避免渲染出必然失败的按钮
+    platformSpec.value = null;
   }
 }
 
@@ -232,32 +221,6 @@ function stopPolling(): void {
   if (timer !== undefined) {
     window.clearInterval(timer);
     timer = undefined;
-  }
-}
-
-async function submit(): Promise<void> {
-  if (!props.account) {
-    return;
-  }
-  const cookie = cookieText.value.trim();
-  if (!cookie) {
-    ElMessage.warning('请先粘贴 Cookie');
-    return;
-  }
-  submitting.value = true;
-  try {
-    const started = await startLogin({
-      platform: props.account.platform,
-      account_id: props.account.id,
-      mode: 'cookie',
-    });
-    session.value = await submitCookie(started.id, cookie);
-    ElMessage.success('凭据已保存');
-    emit('saved');
-  } catch (error) {
-    ElMessage.error(`保存失败：${(error as Error).message}`);
-  } finally {
-    submitting.value = false;
   }
 }
 </script>

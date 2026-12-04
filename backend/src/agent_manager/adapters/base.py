@@ -19,15 +19,14 @@ from fastapi import HTTPException
 
 
 class LoginMode(str, Enum):
-    """账号接入方式。
+    """账号接入方式，当前只有一种：由 Electron 外壳开窗口登录后回传 Cookie。
 
-    manual 已停用：账号表单不再接受凭据录入，凭据只能由登录通道采集。
-    枚举值保留，因为 `login_sessions.mode` 存的是字符串，历史记录里仍有该取值。
-    cookie 导入浏览器会话；external 由 Electron 外壳开窗口登录后回传 Cookie。
-    后端不驱动浏览器，两种在用方式都由外部提供结果。
+    manual（手工粘贴凭据）与 cookie（用户自行粘贴浏览器 Cookie）均已停用：
+    凭据只能由登录窗口采集，账号表单与登录弹窗都不再提供人工录入入口。
+    枚举只留 EXTERNAL，因此 `LoginStart.mode` 传入其他值会被直接拒绝；
+    `login_sessions.mode` 存的是字符串，历史记录里仍可能有 manual / cookie，
+    读取侧（`LoginRead.mode`）按字符串处理，不做枚举校验。
     """
-    MANUAL = "manual"
-    COOKIE = "cookie"
     EXTERNAL = "external"
 
 
@@ -69,9 +68,8 @@ PLATFORMS: dict[str, PlatformSpec] = {
     "TRAE": PlatformSpec(
         key="TRAE",
         display_name="TRAE Agent",
-        # Trae 网页端用 sessionid 会话，手机号/邮箱登录后由浏览器持有：
-        # 走登录窗口，或粘贴浏览器 Cookie
-        login_modes=(LoginMode.EXTERNAL, LoginMode.COOKIE),
+        # Trae 网页端用 sessionid 会话，手机号/邮箱登录后由浏览器持有，走登录窗口采集
+        login_modes=(LoginMode.EXTERNAL,),
         capabilities=frozenset({
             PlatformCapability.LOGIN,
             PlatformCapability.QUOTA,

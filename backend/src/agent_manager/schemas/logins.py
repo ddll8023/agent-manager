@@ -39,7 +39,10 @@ class LoginStart(BaseModel):
 
 
 class LoginCookieSubmit(BaseModel):
-    """手工提交的 Cookie，支持 `a=1; b=2` 与 JSON 两种写法。"""
+    """登录窗口回传的 Cookie，支持 `a=1; b=2` 与 JSON 两种写法。
+
+    这不是人工入口：只有主进程从分区窗口读到会话 Cookie 后才会调用。
+    """
 
     session_id: str
     cookie: str
@@ -57,7 +60,8 @@ class LoginRead(BaseModel):
     id: str
     platform: str
     account_id: Optional[str] = None
-    mode: LoginMode
+    # 按字符串读回：历史会话可能有 manual / cookie，不能让旧数据触发校验失败
+    mode: str
     status: LoginStatus
     failure_reason: Optional[LoginFailure] = None
     message: Optional[str] = None

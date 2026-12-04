@@ -18,7 +18,7 @@ class LoginSession(Base):
     id = Column(String, primary_key=True, index=True)
     platform = Column(String, nullable=False, index=True)
     account_id = Column(String, nullable=True, index=True)
-    # manual / cookie / external，与 adapters.base.LoginMode 一致
+    # 当前只会写 external；历史记录可能有 manual / cookie，读取侧按字符串处理
     mode = Column(String, nullable=False)
     # pending / awaiting_user / verifying / success / failed / expired
     status = Column(String, nullable=False, default="pending")
