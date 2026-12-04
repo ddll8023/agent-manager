@@ -92,7 +92,7 @@
 | 侧 | 谁启动 | 依赖的隐含约定 |
 | --- | --- | --- |
 | Electron 主进程 | `scripts/start-dev.*` | 开发态加载 `http://127.0.0.1:5173`，打包态加载后端托管地址 |
-| 后端 | `frontend/electron/backend.ts` | 开发态用 `backend/.venv/bin/python -m uvicorn`，`PYTHONPATH=backend/src`；数据目录经环境变量注入，不依赖工作目录 |
+| 后端 | `frontend/electron/backend.ts` | 开发态按平台取 `backend/.venv` 下的解释器（Windows 为 `Scripts/python.exe`，macOS 为 `bin/python`）以 `-m uvicorn` 启动，`PYTHONPATH=backend/src`；数据目录经环境变量注入，不依赖工作目录 |
 | 前端 dev server | `scripts/start-dev.*` | `vite.config.ts` 固定 `host: 127.0.0.1`、端口 5173，代理 `/api` → `http://localhost:8307`（不剥离前缀） |
 | 独立调试后端 | `cd backend && PYTHONPATH=src uv run uvicorn agent_manager.main:app --port 8307` | `pyproject.toml` 未声明构建后端，src 布局不装包；不传数据目录环境变量时按 cwd 落到 `backend/data/` |
 
@@ -100,4 +100,4 @@
 
 出包走 `scripts/package-mac.command`：构建前端与主进程 → PyInstaller onedir → `scripts/package-portable.mjs` 出 zip。仓库没有环境变量文件，其余约定只存在于上述脚本与配置中。
 
-一个容易误判的启动问题：某些宿主（Electron 内嵌终端、部分 IDE 集成终端）会注入 `ELECTRON_RUN_AS_NODE=1`，此时 `electron .` 以纯 Node 模式运行，主进程拿不到 `app` 对象，报 `Cannot read properties of undefined (reading 'isPackaged')`。启动脚本已在拉起 Electron 前 `unset` 该变量。
+一个容易误判的启动问题：某些宿主（Electron 内嵌终端、部分 IDE 集成终端）会注入 `ELECTRON_RUN_AS_NODE=1`，此时 `electron .` 以纯 Node 模式运行，主进程拿不到 `app` 对象，报 `Cannot read properties of undefined (reading 'isPackaged')`。启动脚本已在拉起 Electron 前 `unset` 该变量；`npm run dev:electron` 经 `frontend/electron/launch.ts` 做同样处理。
