@@ -6,6 +6,16 @@
 
 把「账号凭据从哪来」产品化：发起一次登录会话，由外部完成采集，后端只接收结果并写入凭据。不负责凭据加解密（见 [账号模块](accounts.md) 的 `services/credentials.py`），也不做有效性验证——`/verify` 仍未实现。
 
+入口：
+
+| 侧 | 入口 |
+| --- | --- |
+| HTTP | `POST /api/v1/logins/{start,submit,fail,poll,cancel}`，注册于 `backend/src/agent_manager/api/logins.py` |
+| 主进程 | `frontend/electron/login-window.ts` 注册 `login:open` / `login:close` / `shell:openExternal` |
+| 界面 | 账号列表行「登录」→ `frontend/src/components/LoginDialog.vue` |
+
+## 采集通道
+
 两条通道，后端都不启动浏览器：
 
 | 通道 | 平台 | 机制 |
@@ -33,13 +43,6 @@
 
 `/v2/plugin/login/account` 不返回邮箱字段，WorkBuddy 账号体系以手机号为主，因此本项目拿不到邮箱，也不做推测。
 
-入口：
-
-| 侧 | 入口 |
-| --- | --- |
-| HTTP | `POST /api/v1/logins/{start,submit,fail,poll,cancel}`，注册于 `backend/src/agent_manager/api/logins.py` |
-| 主进程 | `frontend/electron/login-window.ts` 注册 `login:open` / `login:close` 两个 IPC |
-| 界面 | 账号列表行「登录」→ `frontend/src/components/LoginDialog.vue` |
 
 ### 窗口登录通道（`external`）
 
