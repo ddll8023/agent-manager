@@ -41,26 +41,11 @@
 | 主进程 | `frontend/electron/login-window.ts` 注册 `login:open` / `login:close` 两个 IPC |
 | 界面 | 账号列表行「登录」→ `frontend/src/components/LoginDialog.vue` |
 
-## 关键实现与协作
+### 窗口登录通道（`external`）
 
-| 文件 | 职责 |
-| --- | --- |
-| `backend/.../services/logins.py` | 状态机、Cookie 解析、凭据写入；`fail()` 供外壳回报失败 |
-| `backend/.../models/login_session.py` | `login_sessions` 表：平台、账号、方式、状态、失败原因、过期时间 |
-| `backend/.../schemas/logins.py` | `LoginStart` / `LoginCookieSubmit` / `LoginFail` / `LoginRead` |
-| `backend/.../api/logins.py` | 五个路由，`session_id` 走查询参数 |
-| `frontend/electron/login-window.ts` | 分区窗口、Cookie 轮询与过滤、成功/失败回调、超时关闭 |
-| `frontend/electron/preload.ts` | 只暴露 `openLogin` / `closeLogin` |
-| `frontend/src/components/LoginDialog.vue` | 按平台声明渲染「打开登录窗口」或 Cookie 输入；轮询会话状态 |
-| `frontend/src/types/desktop.d.ts` | `window.desktop` 类型；浏览器态为 undefined |
+外壳开独立分区窗口加载平台登录页，主进程轮询该分区的会话 Cookie；命中后把 Cookie 与身份候选交给 `/logins/submit`。这条通道拿到的是 Cookie 而不是平台令牌，账号身份只能靠探测。
 
-平台声明来自 `adapters/base.py`：WorkBuddy 与 TRAE 均为 `external`。界面通过 `POST /accounts/platforms` 读取，不硬编码；声明里没有 `external` 时弹窗直接提示该平台无可用登录方式，不渲染按钮。
-
-`LoginMode` 为 `oauth` 与 `external`，`/logins/start` 传平台未声明的方式会被 422 拒绝；`LoginRead.mode` 是字符串，用于读回历史记录的 `manual` / `cookie`。
-
-## 身份探测（external 通道）
-
-> WorkBuddy 改走 `oauth` 后不再触发这套探测；以下保留给 `external` 通道（TRAE）与历史排查。
+#### 身份探测
 
 登录窗口命中会话 Cookie 后、回调 `/logins/submit` 之前，会在窗口内跑一次探测（`frontend/electron/identity-probe.ts`），把可读的邮箱 / 用户名 / uid 一起回传，用于自动回填账号标识。
 
@@ -90,6 +75,23 @@
 服务端 `services/identity.py` 做二次校验：优先邮箱（必须通过正则、长度 ≤100、排除 `noreply@` / `support@` 等系统信箱与 `example.com` 类保留域），其次用户名（≤64，含 `@` `/` `:` 的丢弃），最后 uid。**只在该账号标识为空时写入**，用户填过的值不会被平台返回值覆盖。
 
 探测失败不阻断登录：Cookie 照常落库，标识留空，界面显示「未识别」。
+
+## 关键实现与协作
+
+| 文件 | 职责 |
+| --- | --- |
+| `backend/.../services/logins.py` | 状态机、`oauth` 轮询换 token、Cookie 解析、凭据与标识写入；`fail()` 供外壳回报失败 |
+| `backend/.../models/login_session.py` | `login_sessions` 表：平台、账号、方式、状态、失败原因、过期时间、`oauth_state` |
+| `backend/.../schemas/logins.py` | `LoginStart` / `LoginCookieSubmit` / `IdentityHints` / `LoginFail` / `LoginRead` |
+| `backend/.../api/logins.py` | 五个路由，`session_id` 走查询参数 |
+| `frontend/electron/login-window.ts` | 分区窗口与 Cookie 轮询、`oauth` 登录页窗口、`shell:openExternal`、成功/失败回调与超时关闭 |
+| `frontend/electron/preload.ts` | 只暴露 `openLogin` / `closeLogin` / `openExternal` |
+| `frontend/src/components/LoginDialog.vue` | 按平台声明的 `oauth` / `external` 分支：前者打开系统浏览器授权，后者开窗口登录；轮询会话状态 |
+| `frontend/src/types/desktop.d.ts` | `window.desktop` 类型；浏览器态为 undefined |
+
+平台声明来自 `adapters/base.py`：WorkBuddy 为 `oauth`，TRAE 为 `external`。界面通过 `POST /accounts/platforms` 读取，不硬编码；声明为空时弹窗直接提示该平台无可用登录方式，不渲染按钮。
+
+`LoginMode` 为 `oauth` 与 `external`，`/logins/start` 传平台未声明的方式会被 422 拒绝；`LoginRead.mode` 是字符串，用于读回历史记录的 `manual` / `cookie`。
 
 ## 状态机
 
