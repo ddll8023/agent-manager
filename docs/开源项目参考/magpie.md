@@ -53,7 +53,26 @@ README 未提供「全部功能」独立页，以下按 README 自身分组归�
 | 隐私 | 本地把 key、密码、邮箱替换为占位符再发出，回复时还原；默认关闭 |
 | 共享与同步 | 局域网共享（带命名 gateway key 与额度上限）、Remote magpie、Docker；备份走文件 / WebDAV / S3 / 加密 GitHub 仓库 |
 
-**关于签到**：README 未声明 check-in 能力，只有 Daily warm-up。部分二手文章称其自动完成 WorkBuddy 签到，未在官方资料中核实，不作为事实引用。
+**关于签到**：官方 README 未声明 check-in 能力，只有 Daily warm-up。社区插件（见下）自带签到，与本体的能力要分开看。
+
+## WorkBuddy 订阅登录（2026-12-04 实测）
+
+WorkBuddy 不在 magpie 本体里，由社区插件 `magpie-workbuddy`（`MYCF711/magpie-workbuddy`，npm 同名包，实测版本 0.1.4）提供，插件声明两个 provider：`workbuddy`（国服，`copilot.tencent.com/v2`）与 `workbuddy-ai`（国际版）。插件 README 声明国服支持签到与限时补偿，国际版不支持。
+
+插件源码 `src/workbuddy/runtime.mjs` 里的授权链路共三个请求，本项目已按此实测通过：
+
+| 步骤 | 请求 | 关键点 |
+| --- | --- | --- |
+| 1 | `POST /v2/plugin/auth/state?platform=workbuddy` | 需带 `X-No-Authorization` / `X-No-User-Id` / `X-No-Enterprise-Id` / `X-No-Department-Info`，返回 `state` 与登录页地址 |
+| 2 | `GET /v2/plugin/auth/token?state=…` | 返回 `accessToken` / `refreshToken` / `expiresIn` / `domain`；用户未完成时业务码 `11217`，需继续轮询 |
+| 3 | `GET /v2/plugin/login/account?state=…` | 带 `Authorization: Bearer` 与 `X-Domain`，返回 `uid` / `nickname` / `phoneNumber` / `avatarUrl` / `oneidAccountId` 等；令牌刚签发时可能返回 `12151`，需重试 |
+
+两条与「能不能接上」直接相关的经验：
+
+1. 登录页必须用**系统浏览器**打开，应用内窗口的 UA 含 `Electron/…` 会被平台判为非受信客户端，页面直接显示「登录失败」。授权地址还需补 `version` 与 `loginSessionId`，缺了同样失败。
+2. 请求要带常规浏览器 UA，标准库默认的 `Python-urllib/3.x` 会被拒。
+
+该接口集属于官方插件通道，不是公开 API，第三方复用存在条款与稳定性风险。
 
 ## 与本项目的对照
 
