@@ -31,6 +31,8 @@ export interface LoginParams {
   sessionId: string;
   platform: string;
   loginUrl: string;
+  /** oauth：只加载授权页，会话由后端轮询推进；external：轮询分区 Cookie */
+  mode?: 'oauth' | 'external';
 }
 
 const windows = new Map<string, BrowserWindow>();
@@ -92,14 +94,16 @@ async function openLogin(params: LoginParams): Promise<{ ok: boolean; message?: 
 
   let settled = false;
   const startedAt = Date.now();
+  const isOAuth = params.mode === 'oauth';
 
-  const timer = setInterval(async () => {
+  // 授权模式下凭据由后端换 token 得到，窗口只负责承载登录页，不读 Cookie
+  const timer = isOAuth ? null : setInterval(async () => {
     if (settled) {
       return;
     }
     if (Date.now() - startedAt > LOGIN_TIMEOUT) {
       settled = true;
-      clearInterval(timer);
+      if (timer) clearInterval(timer);
       await reportFailure(params, 'expired', '登录超时，请重新发起');
       win.close();
       return;
@@ -109,13 +113,15 @@ async function openLogin(params: LoginParams): Promise<{ ok: boolean; message?: 
       return;
     }
     settled = true;
-    clearInterval(timer);
+    if (timer) clearInterval(timer);
     await submitCookies(params, cookies, win, capture);
     win.close();
   }, POLL_INTERVAL);
 
   win.on('closed', async () => {
-    clearInterval(timer);
+    if (timer) {
+      clearInterval(timer);
+    }
     capture.stop();
     windows.delete(params.accountId);
     if (!settled) {
@@ -127,7 +133,9 @@ async function openLogin(params: LoginParams): Promise<{ ok: boolean; message?: 
   try {
     await win.loadURL(params.loginUrl);
   } catch (error) {
-    clearInterval(timer);
+    if (timer) {
+      clearInterval(timer);
+    }
     settled = true;
     await reportFailure(params, 'network', `登录页加载失败：${(error as Error).message}`);
     win.close();

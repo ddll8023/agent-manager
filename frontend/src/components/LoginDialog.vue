@@ -21,21 +21,19 @@
     <div v-else-if="succeeded" class="login-result">
       <p class="login-title">凭据已保存</p>
       <p class="login-desc">
-        账号标识由登录时自动识别，未识别时显示为「未识别」；凭据尚未做有效性校验。
+        账号标识由授权信息自动带回，未识别时显示为「未识别」；凭据尚未做有效性校验。
       </p>
     </div>
 
     <div v-else-if="unsupported" class="login-result login-result--err">
-      <p class="login-title">该平台未声明登录窗口</p>
+      <p class="login-title">该平台未声明登录方式</p>
       <p class="login-desc">
-        凭据只能通过登录窗口采集，该平台当前没有可用的登录方式，请检查平台声明。
+        平台声明里没有可用的登录方式，请检查 `adapters/base.py` 的 login_modes。
       </p>
     </div>
 
     <div v-else class="external-area">
-      <p class="login-desc">
-        点击下方按钮打开登录窗口，在其中完成登录；成功后窗口自动关闭并保存凭据。
-      </p>
+      <p class="login-desc">{{ beginHint }}</p>
       <button
         v-if="desktopReady"
         class="am-btn am-btn--primary"
@@ -90,9 +88,18 @@ const innerVisible = computed({
   set: (value: boolean) => emit('update:visible', value),
 });
 
-/** 声明已加载但未包含 external：说明该平台接入方式变了，直接说明而不是静默留白。 */
+/** 平台声明的登录方式；oauth 走插件授权，external 走窗口抓 Cookie。 */
+const supportsOAuth = computed(() => Boolean(platformSpec.value?.login_modes.includes('oauth')));
+
+/** 声明已加载但没有任何可用方式：直接说明，不渲染必然失败的按钮。 */
 const unsupported = computed(
-  () => platformSpec.value !== null && !platformSpec.value.login_modes.includes('external'),
+  () => platformSpec.value !== null && !platformSpec.value.login_modes.length,
+);
+
+const beginHint = computed(() =>
+  supportsOAuth.value
+    ? '点击下方按钮打开授权页，完成手机号登录后会自动保存凭据与账号标识。'
+    : '点击下方按钮打开登录窗口，在其中完成登录；成功后窗口自动关闭并保存凭据。',
 );
 const waiting = computed(
   () => session.value?.status === 'awaiting_user' || session.value?.status === 'pending',
@@ -159,8 +166,8 @@ async function loadSpec(): Promise<void> {
 }
 
 async function begin(): Promise<void> {
-  if (!props.account || !platformSpec.value?.login_url) {
-    ElMessage.warning('缺少平台登录地址');
+  if (!props.account || !platformSpec.value) {
+    ElMessage.warning('缺少平台登录信息');
     return;
   }
   if (!window.desktop) {
@@ -170,17 +177,26 @@ async function begin(): Promise<void> {
 
   starting.value = true;
   try {
+    const mode = supportsOAuth.value ? 'oauth' : 'external';
     const created = await startLogin({
       platform: props.account.platform,
       account_id: props.account.id,
-      mode: 'external',
+      mode,
     });
     session.value = created;
+
+    // 授权模式用后端下发的登录页地址；窗口登录模式用平台首页
+    const loginUrl = supportsOAuth.value ? created.auth_url : platformSpec.value.login_url;
+    if (!loginUrl) {
+      throw new Error('未取得登录页地址');
+    }
+
     const result = await window.desktop.openLogin({
       accountId: props.account.id,
       sessionId: created.id,
       platform: props.account.platform,
-      loginUrl: platformSpec.value.login_url,
+      loginUrl,
+      mode,
     });
     if (!result.ok) {
       ElMessage.error(result.message ?? '登录窗口打开失败');
@@ -217,6 +233,9 @@ async function tick(): Promise<void> {
       stopPolling();
       if (next.status === 'success') {
         ElMessage.success('登录成功，凭据已保存');
+        if (props.account) {
+          await window.desktop?.closeLogin(props.account.id);
+        }
         emit('saved');
       }
     }

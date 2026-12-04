@@ -2,8 +2,8 @@
  * 登录会话类型，字段与 backend/src/agent_manager/schemas/logins.py 对齐。
  */
 
-/** 登录方式。当前只有 external：由桌面外壳开窗口登录，其余方式已停用。 */
-export type LoginMode = 'external';
+/** 登录方式。oauth 为插件授权（WorkBuddy），external 为窗口登录回传 Cookie。 */
+export type LoginMode = 'oauth' | 'external';
 
 /** 会话状态。 */
 export type LoginStatus =
@@ -24,6 +24,8 @@ export interface LoginSession {
   /** 历史会话可能是 manual / cookie，按字符串接收，不做枚举约束 */
   mode: string;
   status: LoginStatus;
+  /** 仅 oauth 会话的首次响应携带，外壳据此打开登录页 */
+  auth_url?: string | null;
   failure_reason: LoginFailure | null;
   message: string | null;
   expires_at: string | null;

@@ -4,6 +4,8 @@ export interface LoginWindowParams {
   sessionId: string;
   platform: string;
   loginUrl: string;
+  /** oauth：只打开授权页，不轮询 Cookie；external：轮询分区 Cookie */
+  mode?: 'oauth' | 'external';
 }
 
 export interface DesktopApi {

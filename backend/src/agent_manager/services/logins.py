@@ -5,11 +5,14 @@
 凭据只在这里写入一次，且统一经 `AccountService.save_credential()`，不直接操作
 credentials 表。
 
-采集通道只有一条：Electron 主进程开独立分区窗口登录平台，拿到会话 Cookie 后
-回调 `/logins/submit`。手工录入凭据与用户自行粘贴 Cookie 的入口均已停用，
-`submit_cookie` 只服务于登录窗口的回传，不是人工入口。
+两条通道：
 
-后端不启动任何浏览器，也不接触平台登录页。
+- `oauth`（WorkBuddy）：后端创建授权拿登录页地址，外壳打开它，用户完成后由
+  本模块轮询换 token，并顺带取回账号身份。一条通道同时解决「凭据是谁的」。
+- `external`（TRAE）：外壳开分区窗口登录，主进程回传会话 Cookie 到 `/logins/submit`。
+
+手工录入凭据与用户自行粘贴 Cookie 的入口均已停用。后端不启动浏览器，
+只在外壳打开登录页后做服务端轮询。
 """
 import json
 import uuid
@@ -19,8 +22,9 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from ..adapters.base import LoginMode, get_platform
+from ..adapters.workbuddy import oauth as workbuddy_oauth
 from ..models.login_session import LoginSession
-from ..schemas.credential import CredentialKind, CredentialPayload
+from ..schemas.credential import CredentialKind, CredentialPayload, OAuthTokens
 from ..schemas.logins import LoginCookieSubmit, LoginFailure, LoginStart, LoginStatus
 from .accounts import AccountService
 from .identity import resolve as resolve_identity
@@ -52,15 +56,31 @@ class LoginService:
         if account.platform != payload.platform:
             raise HTTPException(status_code=400, detail="Account does not belong to the given platform")
 
+        ttl = timedelta(minutes=SettingsService.get_int(db, "login_session_ttl_minutes"))
+        oauth_state: str | None = None
+        auth_url: str | None = None
+        message = "请在登录窗口完成登录"
+
+        if payload.mode == LoginMode.OAUTH:
+            if payload.platform != "WorkBuddy":
+                raise HTTPException(status_code=400, detail=f"{payload.platform} has no OAuth flow")
+            try:
+                authorization = workbuddy_oauth.create_authorization()
+            except workbuddy_oauth.OAuthError as exc:
+                raise HTTPException(status_code=502, detail=exc.message) from exc
+            oauth_state = authorization.state
+            auth_url = authorization.auth_url
+            message = "在打开的页面完成登录，完成后自动保存"
+
         session = LoginSession(
             id=str(uuid.uuid4()),
             platform=payload.platform,
             account_id=account.id,
             mode=payload.mode.value,
             status=LoginStatus.AWAITING_USER.value,
-            message="请在登录窗口完成登录",
-            expires_at=datetime.utcnow()
-            + timedelta(minutes=SettingsService.get_int(db, "login_session_ttl_minutes")),
+            message=message,
+            oauth_state=oauth_state,
+            expires_at=datetime.utcnow() + ttl,
         )
         db.add(session)
         OperationLogService.record(
@@ -71,6 +91,8 @@ class LoginService:
         )
         db.commit()
         db.refresh(session)
+        # 仅本次响应使用：登录页地址不落库，前端拿到后交给外壳打开
+        session.auth_url = auth_url  # type: ignore[attr-defined]
         return session
 
     @staticmethod
@@ -160,7 +182,92 @@ class LoginService:
             )
             db.commit()
             db.refresh(session)
+            return session
+
+        # oauth 会话的推进放在读取时做：前端只轮询 /logins/poll，协议细节留在后端
+        if (
+            session.status == LoginStatus.AWAITING_USER.value
+            and session.mode == LoginMode.OAUTH.value
+            and session.oauth_state
+        ):
+            LoginService._advance_oauth(db, session)
         return session
+
+    @staticmethod
+    def _advance_oauth(db: Session, session: LoginSession) -> None:
+        """轮询授权结果：换到令牌就把凭据与身份一次写入。
+
+        前端每 2 秒调一次，因此「用户还没完成」必须静默返回；只有真正的
+        接口失败才落终态，避免一次网络抖动把会话判死。
+        """
+        state = session.oauth_state or ""
+        try:
+            token = workbuddy_oauth.fetch_token(state)
+        except workbuddy_oauth.OAuthError as exc:
+            session.status = LoginStatus.FAILED.value
+            session.failure_reason = LoginFailure.NETWORK.value
+            session.message = exc.message
+            OperationLogService.record(
+                db,
+                "login.fail",
+                status="failed",
+                account_id=session.account_id,
+                message=f"oauth: {exc.message}",
+            )
+            db.commit()
+            return
+
+        if token is None:
+            return
+
+        access_token = str(token.get("accessToken") or "")
+        if not access_token:
+            return
+
+        domain = token.get("domain")
+        try:
+            account_info = workbuddy_oauth.fetch_account(state, access_token, domain)
+        except workbuddy_oauth.OAuthError:
+            # 身份取不到不影响凭据落库，标识留空由界面显示「未识别」
+            account_info = {}
+
+        account = AccountService.get_account(db, session.account_id)
+        expires_in = int(token.get("expiresIn") or 0)
+        AccountService.save_credential(
+            db,
+            account,
+            CredentialPayload(
+                kind=CredentialKind.OAUTH,
+                oauth=OAuthTokens(
+                    access_token=access_token,
+                    refresh_token=token.get("refreshToken"),
+                    token_type=token.get("tokenType"),
+                    domain=domain,
+                    expires_in=expires_in or None,
+                ),
+                platform_uid=account_info.get("uid"),
+                expires_at=(
+                    datetime.utcnow() + timedelta(seconds=expires_in) if expires_in else None
+                ),
+            ),
+        )
+
+        identifier = str(
+            account_info.get("nickname")
+            or account_info.get("phoneNumber")
+            or account_info.get("uid")
+            or ""
+        ).strip()
+        identified = bool(identifier) and not (account.account_identifier or "").strip()
+        if identified:
+            account.account_identifier = identifier
+
+        session.status = LoginStatus.SUCCESS.value
+        session.message = "授权成功，凭据已保存"
+        detail = "OAuth 授权成功，令牌已保存"
+        detail += "；账号标识已自动识别" if identified else "；账号接口未返回可读身份"
+        OperationLogService.record(db, "login.submit", account_id=account.id, message=detail)
+        db.commit()
 
     @staticmethod
     def cancel(db: Session, session_id: str) -> LoginSession:

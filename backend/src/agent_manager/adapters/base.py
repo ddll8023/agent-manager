@@ -19,14 +19,17 @@ from fastapi import HTTPException
 
 
 class LoginMode(str, Enum):
-    """账号接入方式，当前只有一种：由 Electron 外壳开窗口登录后回传 Cookie。
+    """账号接入方式。
 
-    manual（手工粘贴凭据）与 cookie（用户自行粘贴浏览器 Cookie）均已停用：
-    凭据只能由登录窗口采集，账号表单与登录弹窗都不再提供人工录入入口。
-    枚举只留 EXTERNAL，因此 `LoginStart.mode` 传入其他值会被直接拒绝；
-    `login_sessions.mode` 存的是字符串，历史记录里仍可能有 manual / cookie，
-    读取侧（`LoginRead.mode`）按字符串处理，不做枚举校验。
+    - `oauth`：平台插件授权。后端创建授权、外壳打开登录页、后端轮询换 token。
+      能同时拿到令牌与账号身份，WorkBuddy 走这条。
+    - `external`：外壳开窗口登录后回传 Cookie，只有令牌不可用时才用，TRAE 仍走这条。
+
+    manual（手工粘贴凭据）与 cookie（用户自行粘贴浏览器 Cookie）已停用；
+    `login_sessions.mode` 存字符串，历史记录的 manual / cookie 由
+    `LoginRead.mode` 按字符串读回，不做枚举校验。
     """
+    OAUTH = "oauth"
     EXTERNAL = "external"
 
 
@@ -54,8 +57,8 @@ PLATFORMS: dict[str, PlatformSpec] = {
     "WorkBuddy": PlatformSpec(
         key="WorkBuddy",
         display_name="WorkBuddy",
-        # 只保留桌面登录窗口：手工凭据已停用，账号表单不再接收凭据录入
-        login_modes=(LoginMode.EXTERNAL,),
+        # 插件授权：一次拿到令牌与账号身份，额度与签到后续复用同一令牌
+        login_modes=(LoginMode.OAUTH,),
         capabilities=frozenset({
             PlatformCapability.LOGIN,
             PlatformCapability.QUOTA,

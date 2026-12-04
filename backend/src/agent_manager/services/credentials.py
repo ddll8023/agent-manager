@@ -35,5 +35,5 @@ def summarize(encrypted: str) -> CredentialSummary:
         kind=payload.kind,
         captured_at=payload.captured_at,
         expires_at=payload.expires_at,
-        has_secret=bool(payload.secret or payload.cookies),
+        has_secret=bool(payload.secret or payload.cookies or payload.oauth),
     )

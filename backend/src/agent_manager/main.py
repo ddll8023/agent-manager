@@ -55,6 +55,24 @@ def create_tables() -> None:
     if db_path and not db_path.startswith(":memory:"):
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(engine)
+    ensure_columns()
+
+
+# 已上线的表需要补列时在这里登记：SQLite 的 create_all 不会修改已存在的表，
+# 不补列的话老库升级后一访问就报 no such column。
+_COLUMN_ADDITIONS: dict[str, dict[str, str]] = {
+    "login_sessions": {"oauth_state": "VARCHAR"},
+}
+
+
+def ensure_columns() -> None:
+    """幂等补列。只做「加列」，不做改类型与删列——那类变更必须重建库。"""
+    with engine.begin() as conn:
+        for table, columns in _COLUMN_ADDITIONS.items():
+            existing = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})")}
+            for name, ddl in columns.items():
+                if name not in existing:
+                    conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
 
 
 @app.get("/")

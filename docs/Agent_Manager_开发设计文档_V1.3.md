@@ -1,10 +1,10 @@
 # Agent Manager 开发设计文档
 
-V1.2 · 正式版
+V1.3 · 正式版
 
 | 项目属性 | 当前信息 |
 | --- | --- |
-| 文档版本 | V1.2 |
+| 文档版本 | V1.3 |
 | 文档状态 | 正式版，与实现同步维护 |
 | 创建日期 | 2026-12-03 |
 | 最后更新 | 2026-12-04 |
@@ -56,7 +56,7 @@ V1.2 · 正式版
 | --- | --- | --- | --- | --- |
 | 首页总览 | 可用 | 无专用接口 | 部分可用 | 前端聚合账号接口；额度、签到显示「未接入」 |
 | 账号管理 | 可用 | 已实现 | 可用 | 增删改查、启用停用、备注、凭据加密；缺有效性检测 |
-| 登录与凭据采集 | 可用 | 已实现 | 可用 | 仅桌面分区窗口登录一条通道；`success` 不代表凭据可用 |
+| 登录与凭据采集 | 可用 | 已实现 | 可用 | WorkBuddy 走插件授权（同时拿到令牌与身份），TRAE 走窗口登录；`success` 不代表令牌可用 |
 | 额度管理 | 占位 | 无 | 未开始 | 表已建，无接口、无适配器 |
 | 签到管理 | 占位 | 无 | 未开始 | 表已建，无接口、无适配器、无调度 |
 | 操作日志 | 可用 | 已实现 | 可用 | 账号、登录、设置三类操作自动写入；分页、筛选、详情 |
@@ -72,7 +72,8 @@ V1.2 · 正式版
 4. 构建链：`npm run build`（vue-tsc + vite + tsc）通过；便携 zip 可产出。
 5. 日志与设置（Phase 3，服务层脚本实测 15 项断言全通过）：账号增改删与登录发起各写一条日志；`settings` 默认值回落、越界与未登记键返回 400；登录会话有效期取自设置。
 6. 建号流程：只传 `platform` 可建号，名称按 `平台-序号` 生成、标识为空；`/accounts/update` 不再接受 `account_identifier`；名称传空串返回 400。
-7. 身份识别：`/logins/submit` 带 `identity` 时按 邮箱 → 用户名 → uid 取第一个通过校验的值回填标识，已有标识不覆盖；客服/系统信箱与截断邮箱被拒；不带 `identity` 时不报错、仅保持待确认。
+7. 身份识别（external 通道）：`/logins/submit` 带 `identity` 时按 邮箱 → 用户名 → uid 取第一个通过校验的值回填标识，已有标识不覆盖。
+8. WorkBuddy 插件授权（实测通过）：`POST /v2/plugin/auth/state?platform=workbuddy` 返回 `state` + 登录页；`GET /v2/plugin/auth/token?state=` 换 token（未完成返回业务码 11217）；`GET /v2/plugin/login/account?state=` 取 `nickname` / `phoneNumber` / `uid`。账号标识按 `nickname → phoneNumber → uid` 回填。
 
 ## 2.4 未开始与阻塞
 
@@ -113,7 +114,7 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 
 ## 3.3 平台接入边界
 
-平台差异集中在 `adapters/base.py` 的静态声明：`login_modes`（当前仅 external）与 `capabilities`（login / quota / checkin）。界面按声明渲染登录入口；未登记的平台在创建账号时直接拒绝。
+平台差异集中在 `adapters/base.py` 的静态声明：`login_modes` 与 `capabilities`（login / quota / checkin）。WorkBuddy 为 `oauth`（插件授权），TRAE 为 `external`（窗口登录回传 Cookie）。界面按声明渲染登录入口；未登记的平台在创建账号时直接拒绝。
 
 `manual` 与 `cookie` 两种人工通道均已停用：账号表单不接收凭据，登录弹窗也不再提供 Cookie 粘贴，凭据只能由登录窗口采集。`LoginMode` 只保留 `external`，因此 `/logins/start` 传入其他值直接 422；`LoginRead.mode` 按字符串返回，用于读回历史记录的 `manual` / `cookie` 取值。
 
@@ -159,7 +160,8 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 | --- | --- | --- |
 | id | TEXT | 主键 |
 | platform / account_id | TEXT | 平台与账号 |
-| mode | TEXT | 当前只写 external；历史记录可能为 manual / cookie |
+| mode | TEXT | oauth / external；历史记录可能为 manual / cookie |
+| oauth_state | TEXT | 插件授权的 state，换 token 时回传；仅 oauth 会话有值 |
 | status | TEXT | pending / awaiting_user / verifying / success / failed / expired |
 | failure_reason | TEXT | expired / risk_blocked / credential_invalid / network |
 | message | TEXT | 结果描述 |
@@ -198,10 +200,10 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 | POST | /accounts/get | 账号详情 |
 | POST | /accounts/update | 修改账号名称、状态、启用与备注；标识不可手工修改 |
 | POST | /accounts/delete | 删除账号并清理凭据 |
-| POST | /logins/start | 发起登录会话 |
+| POST | /logins/start | 发起登录会话；`mode=oauth` 时创建平台授权并返回 `auth_url` |
 | POST | /logins/submit | 主进程回传窗口中的 Cookie 与身份候选，写入凭据并回填账号标识 |
 | POST | /logins/fail | 外壳回报失败或超时 |
-| POST | /logins/poll | 查询会话状态 |
+| POST | /logins/poll | 查询会话状态；oauth 会话在此推进换 token 与写凭据 |
 | POST | /logins/cancel | 取消会话 |
 | POST | /logs/list | 日志分页查询，筛选条件走请求体 |
 | POST | /logs/operations | 操作类型选项，供筛选下拉 |
@@ -223,7 +225,7 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 已实现：
 
 - 凭据 Fernet 加密落库；密钥存于 `<data>/.secret_key`（权限 600，首次使用自动生成），可由环境变量 `SECRET_KEY` 覆盖。密钥随 `data/` 一起备份，换机后可解密。
-- 凭据明文只出现在 `/logins/submit` 的入参，账号接口不接收凭据；读取侧仅返回摘要；日志不输出 Token 与 Cookie。
+- 凭据明文只出现在登录链路内部：oauth 令牌由后端换取后直接加密落库，`/logins/submit` 只服务 external 通道；账号接口不接收凭据；读取侧仅返回摘要；日志不输出 Token 与 Cookie。
 - 仅监听 `127.0.0.1`；开发态 CORS 限定 5173 两个来源。
 - 删除账号级联删除凭据。
 
@@ -275,6 +277,7 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
-| V1.2 | 2026-12-04 | Phase 3 数据地基：新增 quota_snapshots、checkin_records、operation_logs、settings 四表；平台声明拆出 `verified_capabilities`；操作日志与系统设置两条链路打通（含前端页面）；登录会话有效期改为读设置；停用 manual 与 cookie 两种人工凭据通道，账号接口不再接收 `credential`，登录仅保留桌面窗口；建号只需平台，名称与标识改为登录后补填；登录窗口增加页面内身份探测，自动回填邮箱或用户名 |
+| V1.2 | 2026-12-04 | Phase 3 数据地基：新增 quota_snapshots、checkin_records、operation_logs、settings 四表；平台声明拆出 `verified_capabilities`；操作日志与系统设置两条链路打通（含前端页面）；登录会话有效期改为读设置；停用 manual 与 cookie 两种人工凭据通道，账号接口不再接收 `credential`，登录仅保留桌面窗口；建号只需平台，名称与标识改为登录后补填；登录窗口增加页面内身份探测 |
+| V1.3 | 2026-12-04 | WorkBuddy 登录改为插件授权（OAuth）：一条通道同时取得令牌与账号身份，标识按 `nickname → phoneNumber → uid` 回填；凭据新增 `kind=oauth` 与 `OAuthTokens`；`login_sessions` 增加 `oauth_state` 并引入启动时幂等补列 |
 | V1.1 | 2026-12-04 | 转为正式版：删除初稿的探索性内容与重复章节，聚焦实现与进度；补充 `login_sessions`、`/logins` 接口、桌面外壳、打包与图标、验收与测试现状 |
 | V1.0 | 2026-12-03 | 初稿，明确产品方向、功能范围与技术路线 |

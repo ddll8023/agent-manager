@@ -15,9 +15,24 @@ from pydantic import BaseModel, Field
 
 
 class CredentialKind(str, Enum):
-    """凭据来源。manual 为手工粘贴，cookie 为浏览器会话导出（登录窗口或手工复制）。"""
+    """凭据来源。
+
+    manual / cookie 为历史形态，oauth 为当前唯一写入路径（授权换 token）。
+    """
     MANUAL = "manual"
     COOKIE = "cookie"
+    OAUTH = "oauth"
+
+
+class OAuthTokens(BaseModel):
+    """OAuth 授权换来的令牌。access 会过期，refresh 用于续期。"""
+
+    access_token: str
+    refresh_token: Optional[str] = None
+    token_type: Optional[str] = None
+    # 平台侧域，调用 /v2 接口时需要放在 X-Domain
+    domain: Optional[str] = None
+    expires_in: Optional[int] = None
 
 
 class CredentialPayload(BaseModel):
@@ -27,6 +42,8 @@ class CredentialPayload(BaseModel):
     # 手工凭据的原文（如 API key、口令）；cookie 类凭据不填，改用 cookies
     secret: Optional[str] = None
     cookies: dict[str, str] = Field(default_factory=dict)
+    # oauth 类凭据的令牌；cookies 与 oauth 互斥，按 kind 区分
+    oauth: Optional[OAuthTokens] = None
     local_storage: Optional[dict[str, str]] = None
     # 平台侧账号标识与浏览器指纹：部分平台的风控与接口校验依赖它们
     platform_uid: Optional[str] = None

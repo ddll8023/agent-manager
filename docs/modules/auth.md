@@ -6,13 +6,28 @@
 
 把「账号凭据从哪来」产品化：发起一次登录会话，由外部完成采集，后端只接收结果并写入凭据。不负责凭据加解密（见 [账号模块](accounts.md) 的 `services/credentials.py`），也不做有效性验证——`/verify` 仍未实现。
 
-采集只有一条通道，且不由后端执行：
+两条通道，后端都不启动浏览器：
 
-| 通道 | 执行方 | 机制 |
+| 通道 | 平台 | 机制 |
 | --- | --- | --- |
-| `external` | Electron 主进程 | 开独立分区窗口加载平台登录页，轮询该分区的 Cookie，命中后回调后端 |
+| `oauth` | WorkBuddy | 后端创建插件授权拿登录页地址 → 外壳打开 → 后端轮询换 token 并取账号身份 |
+| `external` | TRAE | 主进程开独立分区窗口登录，轮询该分区 Cookie，命中后回调 `/logins/submit` |
 
-`manual`（手工粘贴凭据）与 `cookie`（用户自行粘贴浏览器 Cookie）均已停用：账号表单不接收凭据，登录弹窗不再提供粘贴框，凭据只能由上述窗口链路写入。`/logins/submit` 仍存在，但只由主进程调用，不是渲染层入口。
+`manual`（手工粘贴凭据）与 `cookie`（用户自行粘贴 Cookie）均已停用：账号表单不接收凭据，登录弹窗也不提供粘贴框。
+
+### 授权通道（WorkBuddy）
+
+三个请求都在后端完成，窗口只负责承载登录页：
+
+| 步骤 | 请求 | 说明 |
+| --- | --- | --- |
+| 1 | `POST /v2/plugin/auth/state?platform=workbuddy` | 带 `X-No-Authorization` 等头，返回 `state` 与 `authUrl` |
+| 2 | `GET /v2/plugin/auth/token?state=…` | 换取 `accessToken` / `refreshToken` / `expiresIn` / `domain`；用户未完成时业务码 `11217` |
+| 3 | `GET /v2/plugin/login/account?state=…` | 带 `Authorization: Bearer`，返回 `nickname` / `phoneNumber` / `uid` |
+
+`state` 存进 `login_sessions.oauth_state`（模型无此列的老库由启动时 `ensure_columns()` 幂等补列）。轮询推进放在 `LoginService.get()`：`/logins/poll` 每 2 秒触发一次，未完成静默返回，只有真正的接口失败才落终态。
+
+账号标识按 `nickname → phoneNumber → uid` 回填；令牌以 `kind=oauth` 的 `OAuthTokens` 加密落库，额度与签到后续复用同一 access。
 
 入口：
 
@@ -39,7 +54,9 @@
 
 `LoginMode` 只保留 `external`，`/logins/start` 传其他值会被 422 拒绝；`LoginRead.mode` 是字符串，用于读回历史记录的 `manual` / `cookie`。
 
-## 身份探测
+## 身份探测（external 通道）
+
+> WorkBuddy 改走 `oauth` 后不再触发这套探测；以下保留给 `external` 通道（TRAE）与历史排查。
 
 登录窗口命中会话 Cookie 后、回调 `/logins/submit` 之前，会在窗口内跑一次探测（`frontend/electron/identity-probe.ts`），把可读的邮箱 / 用户名 / uid 一起回传，用于自动回填账号标识。
 
@@ -73,6 +90,13 @@
 ## 状态机
 
 ```text
+oauth（WorkBuddy）
+start → awaiting_user ──后端轮询换到 token──→ success（写凭据 + 回填标识）
+                      ├─窗口关闭 / 用户取消────→ expired
+                      ├─超过设置的有效期───────→ expired
+                      └─授权接口报错──────────→ failed（network）
+
+external（TRAE）
 start → awaiting_user ──主进程命中会话 Cookie──→ success
                       ├─窗口被关闭──────────────→ failed（network）
                       ├─超过设置的有效期（默认 10 分钟）→ expired

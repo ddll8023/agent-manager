@@ -82,6 +82,8 @@ class LoginRead(BaseModel):
     failure_reason: Optional[LoginFailure] = None
     message: Optional[str] = None
     expires_at: Optional[datetime] = None
+    # 仅 oauth 会话的首次响应携带：外壳据此打开登录页，不落库
+    auth_url: Optional[str] = None
 
     class Config:
         from_attributes = True

@@ -25,6 +25,8 @@ class LoginSession(Base):
     # expired / risk_blocked / credential_invalid / network，仅失败时有值
     failure_reason = Column(String, nullable=True)
     message = Column(String, nullable=True)
+    # 插件授权的 state，换 token 时回传；仅 oauth 会话有值
+    oauth_state = Column(String, nullable=True)
     expires_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
