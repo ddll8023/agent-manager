@@ -73,7 +73,7 @@ V1.3 · 正式版
 5. 日志与设置（Phase 3，服务层脚本实测 15 项断言全通过）：账号增改删与登录发起各写一条日志；`settings` 默认值回落、越界与未登记键返回 400；登录会话有效期取自设置。
 6. 建号流程：只传 `platform` 可建号，名称按 `平台-序号` 生成、标识为空；`/accounts/update` 不再接受 `account_identifier`；名称传空串返回 400。
 7. 身份识别（external 通道）：`/logins/submit` 带 `identity` 时按 邮箱 → 用户名 → uid 取第一个通过校验的值回填标识，已有标识不覆盖。
-8. WorkBuddy 插件授权（实测通过）：`POST /v2/plugin/auth/state?platform=workbuddy` 返回 `state` + 登录页；`GET /v2/plugin/auth/token?state=` 换 token（未完成返回业务码 11217）；`GET /v2/plugin/login/account?state=` 取 `nickname` / `phoneNumber` / `uid`。账号标识按 `nickname → phoneNumber → uid` 回填。
+8. WorkBuddy 插件授权（实测通过）：`POST /v2/plugin/auth/state?platform=workbuddy` 返回 `state` + 登录页（需补 `version` 与 `loginSessionId`，且必须用系统浏览器打开，内嵌窗口 UA 会被判非受信）；`GET /v2/plugin/auth/token?state=` 换 token（未完成返回业务码 11217）；`GET /v2/plugin/login/account?state=` 取 `nickname` / `phoneNumber` / `uid`。账号标识按 `nickname → phoneNumber → uid` 回填。
 
 ## 2.4 未开始与阻塞
 

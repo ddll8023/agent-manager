@@ -10,7 +10,7 @@
  * 提交前会在窗口内做一次身份探测，把可读的邮箱 / 用户名一并送过去，
  * 让账号标识不必手填；探测不到就只提交 Cookie，由界面降级为「待登录确认」。
  */
-import { BrowserWindow, ipcMain, session, type Cookie } from 'electron';
+import { BrowserWindow, ipcMain, session, shell, type Cookie } from 'electron';
 
 import { backendBaseUrl } from './backend';
 import { identityFromCookies, probeIdentity, type IdentityHints } from './identity-probe';
@@ -39,6 +39,18 @@ const windows = new Map<string, BrowserWindow>();
 
 export function registerLoginIpc(): void {
   ipcMain.handle('login:open', async (_event, params: LoginParams) => openLogin(params));
+  // 授权页改用系统浏览器打开：内嵌窗口的 UA 会被平台判为非受信客户端
+  ipcMain.handle('shell:openExternal', async (_event, url: string) => {
+    if (typeof url !== 'string' || !url.startsWith('https://')) {
+      return { ok: false, message: '授权地址不合法' };
+    }
+    try {
+      await shell.openExternal(url);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: (error as Error).message };
+    }
+  });
   ipcMain.handle('login:close', async (_event, accountId: string) => {
     const win = windows.get(accountId);
     if (!win) {

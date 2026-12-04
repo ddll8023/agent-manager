@@ -11,6 +11,8 @@ export interface LoginWindowParams {
 export interface DesktopApi {
   openLogin(params: LoginWindowParams): Promise<{ ok: boolean; message?: string }>;
   closeLogin(accountId: string): Promise<void>;
+  /** 用系统浏览器打开授权页；内嵌窗口的 UA 会被平台拒绝 */
+  openExternal(url: string): Promise<{ ok: boolean; message?: string }>;
 }
 
 declare global {

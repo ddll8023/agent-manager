@@ -17,11 +17,13 @@
 
 ### 授权通道（WorkBuddy）
 
-三个请求都在后端完成，窗口只负责承载登录页：
+授权页必须交给**系统浏览器**打开，不能用应用内窗口：内嵌窗口的 UA 含 `Electron/…`，平台会据此判定为非受信客户端，页面直接渲染「登录失败，请返回客户端重新发起」，而轮询侧看不出任何异常。授权地址还需带 `version` 与 `loginSessionId`，缺这两个参数同样报登录失败。
+
+三个请求都在后端完成：
 
 | 步骤 | 请求 | 说明 |
 | --- | --- | --- |
-| 1 | `POST /v2/plugin/auth/state?platform=workbuddy` | 带 `X-No-Authorization` 等头，返回 `state` 与 `authUrl` |
+| 1 | `POST /v2/plugin/auth/state?platform=workbuddy` | 带 `X-No-Authorization` 等头，返回 `state` 与 `authUrl`；后端补 `version` + `loginSessionId` |
 | 2 | `GET /v2/plugin/auth/token?state=…` | 换取 `accessToken` / `refreshToken` / `expiresIn` / `domain`；用户未完成时业务码 `11217` |
 | 3 | `GET /v2/plugin/login/account?state=…` | 带 `Authorization: Bearer`，返回 `nickname` / `phoneNumber` / `uid` |
 

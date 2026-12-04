@@ -14,11 +14,17 @@ WorkBuddy 插件授权（OAuth）客户端。
 降级，不在本模块做重试风暴。
 """
 import json
+import secrets
 import urllib.error
+import urllib.parse
 import urllib.request
 
 BASE_URL = "https://copilot.tencent.com"
 TIMEOUT = 15
+
+# 登录页要求带上客户端版本与会话标识；缺这两个参数时页面会直接报「登录失败」。
+# 版本号只用于展示与区分来源，取本项目版本即可。
+CLIENT_VERSION = "0.1.0"
 
 # 创建授权时平台要求显式声明「本次请求不带用户与租户上下文」
 NO_CONTEXT_HEADERS = {
@@ -58,7 +64,22 @@ def create_authorization() -> Authorization:
     auth_url = data.get("authUrl")
     if not isinstance(state, str) or not isinstance(auth_url, str) or not auth_url.startswith("https://"):
         raise OAuthError("授权接口返回结构异常")
-    return Authorization(state, auth_url)
+    return Authorization(state, _decorate(auth_url))
+
+
+def _decorate(auth_url: str) -> str:
+    """补上登录页要求的客户端参数。
+
+    参考实现会在授权地址上追加 `version` 与 `loginSessionId`；缺这两个参数时
+    页面直接渲染「登录失败」，而轮询侧看不出任何异常，所以必须在这里补。
+    """
+    parsed = urllib.parse.urlsplit(auth_url)
+    query = dict(urllib.parse.parse_qsl(parsed.query, keep_blank_values=True))
+    query.setdefault("version", CLIENT_VERSION)
+    query.setdefault("loginSessionId", secrets.token_hex(16))
+    return urllib.parse.urlunsplit(
+        (parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(query), parsed.fragment)
+    )
 
 
 def fetch_token(state: str) -> dict | None:
@@ -84,9 +105,7 @@ def fetch_account(state: str, access_token: str, domain: str | None) -> dict:
 
 
 def _quote(value: str) -> str:
-    from urllib.parse import quote
-
-    return quote(value, safe="")
+    return urllib.parse.quote(value, safe="")
 
 
 def _request(method: str, path: str, headers: dict[str, str], body: dict | None = None) -> dict:

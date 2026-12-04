@@ -40,7 +40,7 @@
         :disabled="starting || waiting"
         @click="begin"
       >
-        {{ waiting ? '等待登录完成…' : starting ? '正在打开…' : '打开登录窗口' }}
+        {{ waiting ? '等待授权完成…' : starting ? '正在打开…' : beginLabel }}
       </button>
       <p v-else class="login-desc login-desc--warn">
         当前在浏览器中打开，登录窗口只在桌面应用中可用。
@@ -96,9 +96,11 @@ const unsupported = computed(
   () => platformSpec.value !== null && !platformSpec.value.login_modes.length,
 );
 
+const beginLabel = computed(() => (supportsOAuth.value ? '在浏览器中授权' : '打开登录窗口'));
+
 const beginHint = computed(() =>
   supportsOAuth.value
-    ? '点击下方按钮打开授权页，完成手机号登录后会自动保存凭据与账号标识。'
+    ? '点击下方按钮会在浏览器打开授权页，完成手机号登录后自动保存凭据与账号标识。'
     : '点击下方按钮打开登录窗口，在其中完成登录；成功后窗口自动关闭并保存凭据。',
 );
 const waiting = computed(
@@ -185,8 +187,22 @@ async function begin(): Promise<void> {
     });
     session.value = created;
 
-    // 授权模式用后端下发的登录页地址；窗口登录模式用平台首页
-    const loginUrl = supportsOAuth.value ? created.auth_url : platformSpec.value.login_url;
+    // 授权模式：交给系统浏览器，内嵌窗口的 UA 会被平台判为非受信客户端
+    if (supportsOAuth.value) {
+      if (!created.auth_url) {
+        throw new Error('未取得授权地址');
+      }
+      const opened = await window.desktop.openExternal(created.auth_url);
+      if (!opened.ok) {
+        throw new Error(opened.message ?? '无法打开浏览器');
+      }
+      ElMessage.info('已在浏览器打开授权页，完成后会自动保存');
+      startPolling();
+      return;
+    }
+
+    // 窗口登录模式：外壳开独立分区窗口并轮询该分区 Cookie
+    const loginUrl = platformSpec.value.login_url;
     if (!loginUrl) {
       throw new Error('未取得登录页地址');
     }

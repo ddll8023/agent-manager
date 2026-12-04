@@ -10,4 +10,5 @@ contextBridge.exposeInMainWorld('desktop', {
     mode?: 'oauth' | 'external';
   }) => ipcRenderer.invoke('login:open', params),
   closeLogin: (accountId: string) => ipcRenderer.invoke('login:close', accountId),
+  openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url),
 });
