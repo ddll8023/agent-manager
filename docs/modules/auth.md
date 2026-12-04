@@ -29,7 +29,9 @@
 
 `state` 存进 `login_sessions.oauth_state`（模型无此列的老库由启动时 `ensure_columns()` 幂等补列）。轮询推进放在 `LoginService.get()`：`/logins/poll` 每 2 秒触发一次，未完成静默返回，只有真正的接口失败才落终态。
 
-账号标识按 `nickname → phoneNumber → uid` 回填；令牌以 `kind=oauth` 的 `OAuthTokens` 加密落库，额度与签到后续复用同一 access。
+账号标识按 `nickname → phoneNumber → uid` 回填；手机号另外打码存进 `accounts.phone_hint`（如 `153****8976`），昵称是随机串时靠它分辨账号。令牌以 `kind=oauth` 的 `OAuthTokens` 加密落库，额度与签到后续复用同一 access。
+
+`/v2/plugin/login/account` 不返回邮箱字段，WorkBuddy 账号体系以手机号为主，因此本项目拿不到邮箱，也不做推测。
 
 入口：
 

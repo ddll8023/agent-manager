@@ -14,6 +14,8 @@ class Account(Base):
     name = Column(String, nullable=False)
     # 空串表示尚未确认（登录后由用户补填），不用 NULL 以免与「未设置」混淆
     account_identifier = Column(String, nullable=False)
+    # 打码手机号，如 153****8976；只作可辨识补充，不存完整号码
+    phone_hint = Column(String, nullable=True)
     credential_id = Column(String, nullable=True)
     status = Column(String, nullable=False, default="ACTIVE")
     enabled = Column(Boolean, default=True)

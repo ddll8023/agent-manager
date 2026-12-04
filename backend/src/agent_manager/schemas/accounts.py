@@ -19,6 +19,8 @@ class AccountBase(BaseModel):
     name: str
     # 空串表示尚未确认：登录成功后由用户补填，库内不用 NULL 以免与「未设置」混淆
     account_identifier: str
+    # 打码手机号，仅 oauth 授权能提供
+    phone_hint: Optional[str] = None
     notes: Optional[str] = None
 
 

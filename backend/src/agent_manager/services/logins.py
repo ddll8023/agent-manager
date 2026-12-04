@@ -262,6 +262,12 @@ class LoginService:
         if identified:
             account.account_identifier = identifier
 
+        # 手机号单独存打码值：平台账号多以手机号注册，昵称可能只是随机串，
+        # 列表里有手机号后段才容易分辨是谁的号
+        phone = str(account_info.get("phoneNumber") or "").strip()
+        if phone:
+            account.phone_hint = _mask_phone(phone)
+
         session.status = LoginStatus.SUCCESS.value
         session.message = "授权成功，凭据已保存"
         detail = "OAuth 授权成功，令牌已保存"
@@ -286,6 +292,14 @@ class LoginService:
         db.commit()
         db.refresh(session)
         return session
+
+
+def _mask_phone(value: str) -> str:
+    """手机号打码：保留前 3 位与后 4 位，中间固定四个星号。"""
+    digits = "".join(char for char in value if char.isdigit())
+    if len(digits) < 8:
+        return ""
+    return f"{digits[:3]}****{digits[-4:]}"
 
 
 def _parse_cookies(text: str) -> dict[str, str]:

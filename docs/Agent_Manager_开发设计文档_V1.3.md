@@ -135,7 +135,8 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 | id | TEXT | 主键，UUID |
 | platform | TEXT | WorkBuddy / TRAE |
 | name | TEXT | 自定义名称。未填时由服务端按 `平台-序号` 生成占位名（如 `WorkBuddy-01`），永远非空 |
-| account_identifier | TEXT | 邮箱、用户名或 uid。只由登录时的身份识别写入（优先邮箱），**不提供人工写入路径**；识别不到留空串，界面显示「未识别」 |
+| account_identifier | TEXT | 昵称、手机号或 uid。只由登录时的身份识别写入（oauth 取 `nickname → phoneNumber → uid`），**不提供人工写入路径**；识别不到留空串，界面显示「未识别」 |
+| phone_hint | TEXT | 打码手机号（`153****8976`），oauth 授权独有；只作可辨识补充，不存完整号码 |
 | credential_id | TEXT | 凭据引用，可为空 |
 | status | TEXT | ACTIVE / DISABLED / EXPIRED / ERROR / UNKNOWN |
 | enabled | BOOLEAN | 是否启用 |

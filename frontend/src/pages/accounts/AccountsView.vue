@@ -59,7 +59,10 @@
             <td>{{ platformLabel(account.platform) }}</td>
             <td>
               <span v-if="!account.account_identifier" class="am-tag am-tag--mute">未识别</span>
-              <span v-else class="is-mono">{{ mask(account.account_identifier) }}</span>
+              <template v-else>
+                <span class="is-mono">{{ mask(account.account_identifier) }}</span>
+                <span v-if="account.phone_hint" class="identifier-hint">{{ account.phone_hint }}</span>
+              </template>
             </td>
             <td>
               <span class="am-tag" :class="`am-tag--${getStatusMeta(account.status).tone}`">
@@ -124,6 +127,7 @@ import { ElMessage } from 'element-plus';
 import AccountFormDrawer from '../../components/AccountFormDrawer.vue';
 import LoginDialog from '../../components/LoginDialog.vue';
 import { deleteAccount, listAccounts, updateAccount } from '../../api/accounts';
+import { toLocalMinute } from '../../utils/datetime';
 import {
   PLATFORM_LABELS,
   getStatusMeta,
@@ -275,11 +279,16 @@ function mask(identifier: string): string {
 }
 
 function formatTime(value: string): string {
-  return value.replace('T', ' ').slice(0, 16);
+  return toLocalMinute(value);
 }
 </script>
 
 <style scoped>
+.identifier-hint {
+  margin-left: 6px;
+  color: var(--am-text-3);
+  font-size: 11px;
+}
 .accounts {
   display: flex;
   flex-direction: column;

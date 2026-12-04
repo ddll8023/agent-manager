@@ -10,7 +10,7 @@ export type Platform = 'WorkBuddy' | 'TRAE';
 export type AccountStatus = 'ACTIVE' | 'DISABLED' | 'EXPIRED' | 'ERROR' | 'UNKNOWN';
 
 /** 凭据来源，与 backend/src/agent_manager/schemas/credential.py 对齐。 */
-export type CredentialKind = 'manual' | 'cookie';
+export type CredentialKind = 'manual' | 'cookie' | 'oauth';
 
 /** 读取侧可见的凭据元信息，不含任何凭据内容。 */
 export interface CredentialSummary {
@@ -25,6 +25,8 @@ export interface Account {
   platform: string;
   name: string;
   account_identifier: string;
+  /** 打码手机号，如 153****8976；仅 oauth 授权能提供 */
+  phone_hint: string | null;
   credential_id: string | null;
   credential_summary: CredentialSummary | null;
   status: AccountStatus;
@@ -76,10 +78,11 @@ export function getStatusMeta(status: string): { label: string; tone: string } {
   return STATUS_META[status as AccountStatus] ?? STATUS_META.UNKNOWN;
 }
 
-/** 凭据来源。`manual` 已不再产生，仅为读回历史数据保留展示名。 */
+/** 凭据来源。`oauth` 为当前唯一写入形态；manual / cookie 仅用于读回历史数据。 */
 export const CREDENTIAL_KIND_LABELS: Record<CredentialKind, string> = {
   manual: '手工录入',
   cookie: '浏览器会话',
+  oauth: 'OAuth 授权',
 };
 
 /** 凭据是否已过期；无过期时间视为长期有效。 */

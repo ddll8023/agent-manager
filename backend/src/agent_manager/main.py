@@ -62,6 +62,7 @@ def create_tables() -> None:
 # 不补列的话老库升级后一访问就报 no such column。
 _COLUMN_ADDITIONS: dict[str, dict[str, str]] = {
     "login_sessions": {"oauth_state": "VARCHAR"},
+    "accounts": {"phone_hint": "VARCHAR"},
 }
 
 

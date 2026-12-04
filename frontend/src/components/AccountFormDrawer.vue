@@ -38,7 +38,10 @@
 
         <div class="readonly-row">
           <span class="readonly-label">账号标识</span>
-          <span v-if="form.account_identifier" class="readonly-value">{{ form.account_identifier }}</span>
+          <span v-if="form.account_identifier" class="readonly-value">
+            {{ form.account_identifier }}
+            <em v-if="props.account?.phone_hint" class="readonly-phone">{{ props.account.phone_hint }}</em>
+          </span>
           <span v-else class="readonly-value readonly-value--muted">未识别</span>
           <span class="readonly-note">由登录时自动识别，不手工填写</span>
         </div>
@@ -76,6 +79,7 @@ import { computed, reactive, ref, watch } from 'vue';
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import { createAccount, updateAccount } from '../api/accounts';
 import { PLATFORM_OPTIONS, CREDENTIAL_KIND_LABELS, isCredentialExpired, type Account } from '../types/account';
+import { toLocalMinute } from '../utils/datetime';
 
 const props = defineProps<{
   visible: boolean;
@@ -130,7 +134,7 @@ const credentialExpired = computed(() =>
 );
 
 function formatCapturedAt(value: string): string {
-  return value.replace('T', ' ').slice(0, 16);
+  return toLocalMinute(value);
 }
 
 const innerVisible = computed({
@@ -215,6 +219,12 @@ async function submit(): Promise<void> {
 .readonly-value--muted {
   color: var(--am-text-3);
   font-family: inherit;
+}
+.readonly-phone {
+  margin-left: 6px;
+  color: var(--am-text-3);
+  font-size: 11px;
+  font-style: normal;
 }
 .readonly-note {
   color: var(--am-text-3);
