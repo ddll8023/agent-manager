@@ -154,10 +154,13 @@ async function submitCookies(
 
   // 先读 Cookie 里的 JWT（同步、最稳）；拿不到邮箱再进页面探测补
   let identity = identityFromCookies(scoped);
+  let endpoints: string[] = [];
   if (!identity?.email) {
     // cookie 命中时页面往往还在跳转，留一点渲染时间再读 DOM / storage
     await new Promise((resolve) => setTimeout(resolve, 1200));
-    identity = mergeIdentity(identity, await probeIdentity(win));
+    const probe = await probeIdentity(win);
+    identity = mergeIdentity(identity, probe.hints);
+    endpoints = probe.endpoints;
   }
   console.log('[login] 身份候选：', identity ? Object.keys(identity).join(',') : '未命中');
 
@@ -165,6 +168,8 @@ async function submitCookies(
     session_id: params.sessionId,
     cookie: cookieHeader,
     identity: identity ?? undefined,
+    // 未命中身份时把页面接口一并回传，便于判断该抓哪个接口，避免反复试错
+    page_endpoints: identity ? undefined : endpoints.slice(-8),
   });
 }
 

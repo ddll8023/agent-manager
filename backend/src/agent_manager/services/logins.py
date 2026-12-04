@@ -107,6 +107,8 @@ class LoginService:
             detail += "；未收到身份候选"
         else:
             detail += "；身份候选未通过校验"
+        if not identified and payload.page_endpoints:
+            detail += "；页面接口：" + ", ".join(payload.page_endpoints[:6])
         OperationLogService.record(db, "login.submit", account_id=account.id, message=detail)
         db.commit()
         db.refresh(session)

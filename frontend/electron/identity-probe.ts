@@ -102,6 +102,23 @@ const PROBE_SCRIPT = String.raw`(async () => {
     if (matched) { out.email = clean(matched[0]); out.sources.push('dom'); }
   }
 
+  // 头像、账号入口上的 alt / aria-label / title 常直接是昵称，比 innerText 干净
+  if (!out.username) {
+    const UI_WORDS = ['登录', '登陆', '注册', '退出', '设置', '帮助', '首页', '消息', '头像', '用户中心', 'English'];
+    const nodes = document.querySelectorAll('[class*=avatar],[class*=user],[class*=account],[class*=profile]');
+    for (const node of Array.from(nodes).slice(0, 40)) {
+      for (const attr of ['aria-label', 'title', 'alt']) {
+        const value = String(node.getAttribute(attr) || '').trim();
+        if (value.length >= 2 && value.length <= 32 && !UI_WORDS.some((w) => value.includes(w)) && !value.includes('@')) {
+          out.username = clean(value);
+          out.sources.push('dom-attr:' + attr);
+          break;
+        }
+      }
+      if (out.username) break;
+    }
+  }
+
   if (!out.email) {
     try {
       const matched = String(document.cookie || '').match(EMAIL);
@@ -112,6 +129,14 @@ const PROBE_SCRIPT = String.raw`(async () => {
   // 兜底：重放页面自己请求过的用户信息接口。
   // 页面登录后必然拉过 profile/account 一类接口，直接复用它的 URL 与凭据，
   // 比猜接口路径可靠，也不会引入页面尚未发起的请求。
+  const allApi = Array.from(new Set(
+    performance.getEntriesByType('resource')
+      .map((entry) => entry.name)
+      .filter((url) => !/\.(js|css|png|jpe?g|gif|svg|ico|woff2?|ttf)(\?|$)/i.test(url))
+      .map((url) => { try { const u = new URL(url); return u.pathname + (u.search ? '?…' : ''); } catch (e) { return url; } }),
+  ));
+  out.endpoints = allApi.slice(-40);
+
   if (!out.email) {
     const candidates = Array.from(new Set(
       performance.getEntriesByType('resource')
@@ -235,9 +260,15 @@ function decodeJwt(value: string): IdentityHints | null {
  *
  * 探测失败不能阻断登录：Cookie 已经拿到，身份只是可读性增强。
  */
-export async function probeIdentity(win: BrowserWindow): Promise<IdentityHints | null> {
+export interface ProbeResult {
+  hints: IdentityHints | null;
+  /** 页面请求过的接口路径，仅在未命中身份时用于诊断 */
+  endpoints: string[];
+}
+
+export async function probeIdentity(win: BrowserWindow): Promise<ProbeResult> {
   if (win.isDestroyed() || win.webContents.isDestroyed()) {
-    return null;
+    return { hints: null, endpoints: [] };
   }
   try {
     const raw = await Promise.race([
@@ -245,20 +276,28 @@ export async function probeIdentity(win: BrowserWindow): Promise<IdentityHints |
       new Promise<null>((resolve) => setTimeout(() => resolve(null), PROBE_TIMEOUT)),
     ]);
     if (typeof raw !== 'string' || !raw.trim()) {
-      return null;
+      return { hints: null, endpoints: [] };
     }
-    const parsed = JSON.parse(raw) as IdentityHints & { sources?: string[] };
-    // 页面探测命中率不稳定，把来源留给主进程日志，便于判断是否需要按平台补规则
+    const parsed = JSON.parse(raw) as IdentityHints & {
+      sources?: string[];
+      endpoints?: string[];
+    };
+    // 页面探测命中率不稳定，把来源与页面接口清单留给主进程日志，便于判断该抓哪个接口
     if (parsed.sources?.length) {
       console.log('[login] 页面身份探测命中：', parsed.sources.join(', '));
+    } else if (parsed.endpoints?.length) {
+      console.log('[login] 页面接口清单：\n' + parsed.endpoints.join('\n'));
     }
     const hints: IdentityHints = {};
     if (parsed.email) hints.email = parsed.email;
     if (parsed.username) hints.username = parsed.username;
     if (parsed.uid) hints.uid = parsed.uid;
-    return Object.keys(hints).length ? hints : null;
+    return {
+      hints: Object.keys(hints).length ? hints : null,
+      endpoints: parsed.endpoints ?? [],
+    };
   } catch (error) {
     console.error('[login] 身份探测失败：', (error as Error).message);
-    return null;
+    return { hints: null, endpoints: [] };
   }
 }

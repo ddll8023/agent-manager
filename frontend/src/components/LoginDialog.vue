@@ -21,7 +21,7 @@
     <div v-else-if="succeeded" class="login-result">
       <p class="login-title">凭据已保存</p>
       <p class="login-desc">
-        账号标识若能从页面识别会自动填入，否则会打开编辑窗口让你补充；凭据尚未做有效性校验。
+        账号标识由登录时自动识别，未识别时显示为「未识别」；凭据尚未做有效性校验。
       </p>
     </div>
 
