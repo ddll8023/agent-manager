@@ -8,7 +8,7 @@
  * 只回传命中的候选（邮箱 / 用户名 / uid），不回传原始存储内容：整包回传
  * 等于把页面数据复制一份到后端。命中失败返回 null，由界面降级为「待登录确认」。
  */
-import type { BrowserWindow } from 'electron';
+import type { BrowserWindow, Cookie } from 'electron';
 
 export interface IdentityHints {
   email?: string;
@@ -98,6 +98,94 @@ const PROBE_SCRIPT = String.raw`(() => {
 
 const PROBE_TIMEOUT = 3000;
 
+const EMAIL_RE = /[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/;
+
+/** JWT payload 里可能承载身份的字段，按可读性排序。 */
+const JWT_EMAIL_KEYS = ['email', 'mail', 'preferred_username', 'upn'];
+const JWT_NAME_KEYS = ['preferred_username', 'username', 'name', 'nickname', 'display_name', 'displayName'];
+const JWT_UID_KEYS = ['sub', 'user_id', 'userId', 'uid', 'account_id', 'accountId'];
+
+/**
+ * 从 Cookie 值里取身份。
+ *
+ * 平台把登录态放在 cookie 里，值常常是 JWT（keycloak 一类直接就是 JWT），
+ * 主进程拿到的 value 已是解密后的明文，因此无需页面上下文就能读出 email / sub。
+ * 这条路径比 DOM 稳，优先尝试。
+ */
+export function identityFromCookies(cookies: Cookie[]): IdentityHints | null {
+  for (const cookie of cookies) {
+    const hints = fromCookieValue(cookie.value || '');
+    if (hints) {
+      return hints;
+    }
+  }
+  return null;
+}
+
+function fromCookieValue(raw: string): IdentityHints | null {
+  let value = raw.trim();
+  if (!value) {
+    return null;
+  }
+  // 部分平台把整段 JWT 做了 URL 编码
+  if (value.includes('%2E') || value.startsWith('%')) {
+    try {
+      value = decodeURIComponent(value);
+    } catch {
+      /* 保持原值 */
+    }
+  }
+
+  const jwt = decodeJwt(value);
+  if (jwt) {
+    return jwt;
+  }
+  const matched = value.match(EMAIL_RE);
+  return matched ? { email: matched[0] } : null;
+}
+
+function decodeJwt(value: string): IdentityHints | null {
+  const parts = value.split('.');
+  if (parts.length !== 3 || !parts[1]) {
+    return null;
+  }
+  let payload: Record<string, unknown>;
+  try {
+    const segment = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    payload = JSON.parse(Buffer.from(segment, 'base64').toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (!payload || typeof payload !== 'object') {
+    return null;
+  }
+
+  const read = (keys: string[]): string => {
+    for (const key of keys) {
+      const raw = payload[key];
+      if (typeof raw === 'string' && raw.trim()) {
+        return raw.trim();
+      }
+    }
+    return '';
+  };
+
+  const hints: IdentityHints = {};
+  const emailCandidate = read(JWT_EMAIL_KEYS);
+  if (emailCandidate && EMAIL_RE.test(emailCandidate)) {
+    hints.email = emailCandidate;
+  }
+  const nameCandidate = read(JWT_NAME_KEYS);
+  if (nameCandidate && !EMAIL_RE.test(nameCandidate)) {
+    hints.username = nameCandidate;
+  }
+  const uidCandidate = read(JWT_UID_KEYS);
+  if (uidCandidate) {
+    hints.uid = uidCandidate;
+  }
+  return Object.keys(hints).length ? hints : null;
+}
+
 /**
  * 在已登录窗口里执行探测，超时或异常一律视为「没取到」。
  *
@@ -116,6 +204,10 @@ export async function probeIdentity(win: BrowserWindow): Promise<IdentityHints |
       return null;
     }
     const parsed = JSON.parse(raw) as IdentityHints & { sources?: string[] };
+    // 页面探测命中率不稳定，把来源留给主进程日志，便于判断是否需要按平台补规则
+    if (parsed.sources?.length) {
+      console.log('[login] 页面身份探测命中：', parsed.sources.join(', '));
+    }
     const hints: IdentityHints = {};
     if (parsed.email) hints.email = parsed.email;
     if (parsed.username) hints.username = parsed.username;

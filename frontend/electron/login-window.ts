@@ -13,7 +13,7 @@
 import { BrowserWindow, ipcMain, session, type Cookie } from 'electron';
 
 import { backendBaseUrl } from './backend';
-import { probeIdentity } from './identity-probe';
+import { identityFromCookies, probeIdentity, type IdentityHints } from './identity-probe';
 
 const POLL_INTERVAL = 2000;
 const LOGIN_TIMEOUT = 10 * 60 * 1000;
@@ -131,13 +131,36 @@ async function submitCookies(
 ): Promise<void> {
   const scoped = platformCookies(cookies, params.platform);
   const cookieHeader = scoped.map((cookie) => `${cookie.name}=${cookie.value}`).join('; ');
-  // 身份探测失败不影响提交：它只决定账号标识能否自动填上
-  const identity = await probeIdentity(win);
+
+  // 先读 Cookie 里的 JWT（同步、最稳）；拿不到邮箱再进页面探测补
+  let identity = identityFromCookies(scoped);
+  if (!identity?.email) {
+    // cookie 命中时页面往往还在跳转，留一点渲染时间再读 DOM / storage
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    identity = mergeIdentity(identity, await probeIdentity(win));
+  }
+  console.log('[login] 身份候选：', identity ? Object.keys(identity).join(',') : '未命中');
+
   await post('/api/v1/logins/submit', {
     session_id: params.sessionId,
     cookie: cookieHeader,
     identity: identity ?? undefined,
   });
+}
+
+/** 合并两个来源的候选，前者优先；两边都空时返回 null。 */
+function mergeIdentity(
+  primary: IdentityHints | null,
+  secondary: IdentityHints | null,
+): IdentityHints | null {
+  if (!primary && !secondary) {
+    return null;
+  }
+  return {
+    email: primary?.email ?? secondary?.email,
+    username: primary?.username ?? secondary?.username,
+    uid: primary?.uid ?? secondary?.uid,
+  };
 }
 
 async function reportFailure(
