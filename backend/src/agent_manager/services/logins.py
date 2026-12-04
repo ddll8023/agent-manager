@@ -135,6 +135,11 @@ class LoginService:
             detail += "；身份候选未通过校验"
         if not identified and payload.diagnostics:
             detail += "；诊断：" + " | ".join(payload.diagnostics[:6])
+        # 令牌探测与身份识别无关：它决定后续能否用该凭据调平台接口，
+        # 无论身份是否识别成功都要留痕，否则下次只能重登一次才能重建判断依据
+        token_probes = [item for item in (payload.diagnostics or []) if item.startswith("token-probe:")]
+        if token_probes:
+            detail += "；" + " | ".join(token_probes[:2])
         OperationLogService.record(db, "login.submit", account_id=account.id, message=detail)
         db.commit()
         db.refresh(session)

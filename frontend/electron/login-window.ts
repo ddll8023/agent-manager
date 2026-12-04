@@ -15,7 +15,7 @@
 import { BrowserWindow, ipcMain, session, shell, type Cookie } from 'electron';
 
 import { backendBaseUrl } from './backend';
-import { identityFromCookies, probeIdentity, type IdentityHints } from './identity-probe';
+import { identityFromCookies, probeIdentity, probeToken, type IdentityHints } from './identity-probe';
 import { NetworkCapture } from './network-capture';
 
 const POLL_INTERVAL = 2000;
@@ -141,6 +141,7 @@ async function openLogin(params: LoginParams): Promise<{ ok: boolean; message?: 
   let settled = false;
   const startedAt = Date.now();
   const isOAuth = params.mode === 'oauth';
+  let polls = 0;
 
   // 授权模式下凭据由后端换 token 得到，窗口只负责承载登录页，不读 Cookie
   const timer = isOAuth ? null : setInterval(async () => {
@@ -155,7 +156,16 @@ async function openLogin(params: LoginParams): Promise<{ ok: boolean; message?: 
       return;
     }
     const cookies = await accountSession.cookies.get({});
-    if (!hasSessionCookie(cookies, params.platform)) {
+    let ready = hasSessionCookie(cookies, params.platform);
+    if (!ready && params.platform === 'TRAE') {
+      // TRAE 的数据面鉴权走 Cloud-IDE-JWT，登录态不在 Cookie 里；网页端把令牌
+      // 写进存储时就视为登录完成。每 3 次轮询扫一遍，避免每 2 秒跑一次注入脚本。
+      polls += 1;
+      if (polls % 3 === 0) {
+        ready = (await probeToken(win)).length > 0;
+      }
+    }
+    if (!ready || settled) {
       return;
     }
     settled = true;
@@ -235,14 +245,36 @@ async function submitCookies(
   }
   console.log('[login] 身份候选：', identity ? Object.keys(identity).join(',') : '未命中');
 
-  // 未命中时回传响应结构与页面接口，便于判断平台到底有没有可读身份
-  const diagnostics = identity ? undefined : [...capture.structure(), ...endpoints].slice(-8);
+  // TRAE：验证网页端是否直接持有访问令牌。命中与否都必须留痕——这是决定
+  // Phase 4 走 OAuth 授权码还是直接取令牌的唯一依据，只回传元信息不回传令牌。
+  const tokenNotes: string[] = [];
+  if (params.platform === 'TRAE') {
+    const probes = await probeToken(win);
+    if (probes.length) {
+      for (const probe of probes.slice(0, 3)) {
+        tokenNotes.push(
+          `token-probe: ${probe.location}:${probe.key} len=${probe.length} prefix=${probe.prefix}` +
+            (probe.expiresAt ? ` exp=${probe.expiresAt}` : ''),
+        );
+      }
+      console.log('[login] TRAE 令牌命中：\n' + tokenNotes.join('\n'));
+    } else {
+      tokenNotes.push('token-probe: 未命中（存储与 cookie 中均无 JWT）');
+      console.log('[login] TRAE 令牌未命中');
+    }
+  }
+
+  // 未命中身份时回传响应结构与页面接口，便于判断平台到底有没有可读身份
+  const diagnostics = [
+    ...tokenNotes,
+    ...(identity ? [] : [...capture.structure(), ...endpoints]),
+  ].slice(-8);
 
   await post('/api/v1/logins/submit', {
     session_id: params.sessionId,
     cookie: cookieHeader,
     identity: identity ?? undefined,
-    diagnostics,
+    diagnostics: diagnostics.length ? diagnostics : undefined,
   });
 }
 

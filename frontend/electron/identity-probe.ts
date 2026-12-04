@@ -301,3 +301,128 @@ export async function probeIdentity(win: BrowserWindow): Promise<ProbeResult> {
     return { hints: null, endpoints: [] };
   }
 }
+
+/**
+ * 令牌探测结果。
+ *
+ * 只回传元信息，不回传令牌本身：日志与诊断里出现完整 JWT 等于把会话凭据
+ * 复制到可读位置。`prefix` 取前 12 字符，仅够看出算法头（如 `eyJhbGciOi`）。
+ */
+export interface TokenProbe {
+  /** 命中位置：localStorage / sessionStorage / cookie */
+  location: string;
+  /** 命中键名 */
+  key: string;
+  /** 令牌长度 */
+  length: number;
+  /** 令牌前缀，只用于判断类型 */
+  prefix: string;
+  /** JWT exp 解析出的过期时间（ISO），解析不到则缺省 */
+  expiresAt?: string;
+}
+
+/**
+ * 扫描页面存储与 cookie 中的 JWT。
+ *
+ * 用于验证「网页端能否直接给出访问令牌」。TRAE 的数据面鉴权走
+ * `Authorization: Cloud-IDE-JWT`，会话 Cookie 里没有该值；若网页控制台把令牌
+ * 写进 localStorage，就能省掉整条 OAuth 授权码实现。这里只做事实探测。
+ */
+const TOKEN_PROBE_SCRIPT = String.raw`(() => {
+  const JWT = /^eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}$/;
+  const found = [];
+  const seen = new Set();
+
+  const expOf = (token) => {
+    try {
+      const segment = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      const padded = segment + '='.repeat((4 - (segment.length % 4)) % 4);
+      const payload = JSON.parse(atob(padded));
+      if (payload && typeof payload.exp === 'number') {
+        return new Date(payload.exp * 1000).toISOString();
+      }
+    } catch (e) {}
+    return null;
+  };
+
+  const take = (location, key, value) => {
+    const token = String(value || '').trim();
+    if (!JWT.test(token) || seen.has(token)) return;
+    seen.add(token);
+    const item = { location, key: String(key).slice(0, 60), length: token.length, prefix: token.slice(0, 12) };
+    const exp = expOf(token);
+    if (exp) item.expiresAt = exp;
+    found.push(item);
+  };
+
+  // JSON 里可能把令牌放在嵌套字段；深度 ≤3，防止在大对象上耗死
+  const walk = (node, depth, key, location) => {
+    if (depth > 3 || found.length >= 8) return;
+    if (typeof node === 'string') {
+      take(location, key, node);
+      return;
+    }
+    if (!node || typeof node !== 'object') return;
+    for (const child of Object.keys(node)) {
+      walk(node[child], depth + 1, key + '.' + child, location);
+    }
+  };
+
+  const scan = (store, location) => {
+    try {
+      for (let i = 0; i < store.length && found.length < 8; i += 1) {
+        const key = store.key(i);
+        const raw = store.getItem(key);
+        if (!raw || raw.length > 200000) continue;
+        take(location, key, raw);
+        if (raw[0] === '{' || raw[0] === '[') {
+          try { walk(JSON.parse(raw), 0, key, location); } catch (e) {}
+        }
+      }
+    } catch (e) {}
+  };
+
+  scan(localStorage, 'localStorage');
+  scan(sessionStorage, 'sessionStorage');
+
+  try {
+    for (const part of String(document.cookie || '').split(';')) {
+      const index = part.indexOf('=');
+      if (index > 0) take('cookie', part.slice(0, index).trim(), part.slice(index + 1));
+    }
+  } catch (e) {}
+
+  return JSON.stringify(found);
+})()`;
+
+const TOKEN_PROBE_TIMEOUT = 3000;
+
+/**
+ * 在窗口里扫描 JWT。超时、页面已销毁或脚本异常一律返回空数组：
+ * 探测只用于诊断，不能阻断登录流程。
+ */
+export async function probeToken(win: BrowserWindow): Promise<TokenProbe[]> {
+  if (win.isDestroyed() || win.webContents.isDestroyed()) {
+    return [];
+  }
+  try {
+    const raw = await Promise.race([
+      win.webContents.executeJavaScript(TOKEN_PROBE_SCRIPT, true),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), TOKEN_PROBE_TIMEOUT)),
+    ]);
+    if (typeof raw !== 'string' || !raw.trim()) {
+      return [];
+    }
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter(
+      (item): item is TokenProbe =>
+        Boolean(item) && typeof item.location === 'string' && typeof item.key === 'string',
+    );
+  } catch (error) {
+    console.error('[login] 令牌探测失败：', (error as Error).message);
+    return [];
+  }
+}
