@@ -36,8 +36,10 @@ export interface Account {
 
 export interface AccountCreatePayload {
   platform: string;
-  name: string;
-  account_identifier: string;
+  /** 留空则由后端按「平台-序号」生成占位名 */
+  name?: string;
+  /** 留空表示待登录确认 */
+  account_identifier?: string;
   notes?: string | null;
 }
 

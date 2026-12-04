@@ -1,7 +1,8 @@
 <!--
   账号新增/编辑抽屉。
-  选择抽屉而非居中弹窗：编辑时需要对照左侧列表，不打断上下文；
-  平台只有两个选项，用单选组平铺，不做下拉。
+  新增态只让选平台：主路径是「选平台 → 登录 → 登录后补账号信息」，
+  名称、标识、备注都在登录成功后填写，避免先填一堆再登录。
+  选择抽屉而非居中弹窗：编辑时需要对照左侧列表，不打断上下文。
 -->
 <template>
   <el-drawer
@@ -30,13 +31,15 @@
         </el-radio-group>
       </el-form-item>
 
-      <el-form-item label="账号名称" prop="name">
-        <el-input v-model="form.name" maxlength="50" placeholder="便于识别的自定义名称" />
-      </el-form-item>
+      <template v-if="isEdit">
+        <el-form-item label="账号名称" prop="name">
+          <el-input v-model="form.name" maxlength="50" placeholder="便于识别的自定义名称" />
+        </el-form-item>
 
-      <el-form-item label="账号标识" prop="account_identifier">
-        <el-input v-model="form.account_identifier" maxlength="100" placeholder="邮箱或平台账号 ID" />
-      </el-form-item>
+        <el-form-item label="账号标识" prop="account_identifier">
+          <el-input v-model="form.account_identifier" maxlength="100" placeholder="邮箱或平台账号 ID" />
+        </el-form-item>
+      </template>
 
       <p v-if="isEdit" class="credential-state">
         <template v-if="accountSummary">
@@ -49,7 +52,7 @@
         凭据只能通过「登录」采集，重新登录即可覆盖旧凭据。
       </p>
 
-      <el-form-item label="备注（选填）" prop="notes">
+      <el-form-item v-if="isEdit" label="备注（选填）" prop="notes">
         <el-input v-model="form.notes" type="textarea" :rows="2" maxlength="200" placeholder="用途、归属等说明" />
       </el-form-item>
     </el-form>
@@ -58,7 +61,7 @@
       <div class="drawer-actions">
         <el-button @click="innerVisible = false">取消</el-button>
         <el-button type="primary" :loading="saving" @click="submit">
-          {{ isEdit ? '保存' : '创建' }}
+          {{ isEdit ? '保存' : '创建并登录' }}
         </el-button>
       </div>
     </template>
@@ -113,7 +116,7 @@ const rules: FormRules = {
 const hint = computed(() =>
   isEdit.value
     ? '平台与凭据不可在此修改；需要更换凭据请重新登录。'
-    : '账号创建后会直接打开登录窗口，由平台登录完成凭据采集。',
+    : '只需选择平台：创建后立刻打开登录窗口，账号名称与标识在登录成功后填写。',
 );
 
 /** 已录入凭据的来源与时间，只在编辑态展示；不回显任何凭据内容。 */
@@ -184,12 +187,8 @@ async function submit(): Promise<void> {
       });
       ElMessage.success('账号已更新');
     } else {
-      created = await createAccount({
-        platform: form.platform,
-        name,
-        account_identifier: identifier,
-        notes,
-      });
+      // 新增只提交平台：名称由后端生成占位值，其余等登录完成后再补
+      created = await createAccount({ platform: form.platform });
       ElMessage.success('账号已创建');
     }
     innerVisible.value = false;

@@ -22,7 +22,7 @@
       </button>
     </div>
 
-    <p class="hint">凭据加密存储，接口不回传明文；编辑时不回显，留空即不修改。</p>
+    <p class="hint">选择平台即可创建账号，登录成功后补填名称与标识；凭据加密存储，接口不回传明文。</p>
 
     <p v-if="error" class="alert" role="alert">
       加载失败：{{ error }}
@@ -33,8 +33,8 @@
       <div v-if="!accounts.length && !loading" class="empty-state">
         <p class="empty-title">还没有账号</p>
         <p class="empty-desc">
-          添加 WorkBuddy 或 TRAE 账号后，点击行内「登录」在独立窗口中完成平台登录，
-          凭据加密保存在本地。
+          选择平台创建账号后，会直接打开独立窗口完成平台登录；凭据加密保存在本地，
+          名称与标识在登录成功后填写。
         </p>
         <button class="am-btn am-btn--primary" @click="openCreate">添加第一个账号</button>
       </div>
@@ -57,7 +57,10 @@
           <tr v-for="account in accounts" :key="account.id">
             <td class="is-strong">{{ account.name }}</td>
             <td>{{ platformLabel(account.platform) }}</td>
-            <td class="is-mono">{{ mask(account.account_identifier) }}</td>
+            <td>
+              <span v-if="!account.account_identifier" class="am-tag am-tag--warn">待登录确认</span>
+              <span v-else class="is-mono">{{ mask(account.account_identifier) }}</span>
+            </td>
             <td>
               <span class="am-tag" :class="`am-tag--${getStatusMeta(account.status).tone}`">
                 {{ getStatusMeta(account.status).label }}
@@ -93,7 +96,7 @@
     </section>
 
     <AccountFormDrawer v-model:visible="drawerVisible" :account="editing" @saved="onSaved" />
-    <LoginDialog v-model:visible="loginVisible" :account="loginAccount" @saved="load" />
+    <LoginDialog v-model:visible="loginVisible" :account="loginAccount" @saved="onLoginSaved" />
 
     <el-dialog
       v-model="confirmVisible"
@@ -168,9 +171,30 @@ async function onSaved(created?: Account): Promise<void> {
   if (!created) {
     return;
   }
-  ElMessage.info(`账号「${created.name}」已创建，接着完成登录`);
+  ElMessage.info('账号已创建，接着完成登录');
   loginAccount.value = accounts.value.find((item) => item.id === created.id) ?? created;
   loginVisible.value = true;
+}
+
+/**
+ * 登录成功后补填账号信息。
+ * 以「账号标识为空」作为判据：登录前没填的账号在此时需要用户确认身份，
+ * 已填过的账号不打扰。
+ */
+async function onLoginSaved(): Promise<void> {
+  await load();
+  const current = loginAccount.value;
+  if (!current) {
+    return;
+  }
+  const fresh = accounts.value.find((item) => item.id === current.id);
+  if (!fresh || fresh.account_identifier) {
+    return;
+  }
+  // 先收起登录弹窗，避免两层浮层叠加
+  loginVisible.value = false;
+  editing.value = fresh;
+  drawerVisible.value = true;
 }
 
 function openCreate(): void {

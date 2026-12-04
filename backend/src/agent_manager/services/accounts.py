@@ -74,11 +74,31 @@ class AccountService:
         return results
 
     @staticmethod
+    def _default_name(db: Session, platform: str) -> str:
+        """按 `平台-序号` 生成占位名称，跳号直到不重复。
+
+        上限 999：到这一步说明命名规则本身需要重新设计，不应无限尝试。
+        """
+        for index in range(1, 1000):
+            candidate = f"{platform}-{index:02d}"
+            if not db.query(Account.id).filter(Account.name == candidate).first():
+                return candidate
+        raise HTTPException(status_code=400, detail="Too many unnamed accounts on this platform")
+
+    @staticmethod
     def create_account(db: Session, account_in: AccountCreate) -> Account:
         get_platform(account_in.platform)
+
+        # 名称与标识都不是必填：主路径是「选平台 → 登录」，账号信息登录后再补
+        name = (account_in.name or "").strip() or AccountService._default_name(db, account_in.platform)
+        identifier = (account_in.account_identifier or "").strip()
+
         db_account = Account(
             id=str(uuid.uuid4()),
-            **account_in.model_dump(),
+            platform=account_in.platform,
+            name=name,
+            account_identifier=identifier,
+            notes=account_in.notes,
         )
         db.add(db_account)
         OperationLogService.record(
@@ -106,6 +126,16 @@ class AccountService:
     def update_account(db: Session, account_id: str, account_in: AccountUpdate) -> Account:
         account = AccountService.get_account(db, account_id)
         update_data = account_in.model_dump(exclude_unset=True)
+
+        # 名称非空由服务端兜底：界面允许留空提交，但库里不允许出现无名账号
+        if "name" in update_data:
+            name = (update_data["name"] or "").strip()
+            if not name:
+                raise HTTPException(status_code=400, detail="Account name cannot be empty")
+            update_data["name"] = name
+        if "account_identifier" in update_data:
+            update_data["account_identifier"] = (update_data["account_identifier"] or "").strip()
+
         for key, value in update_data.items():
             setattr(account, key, value)
 

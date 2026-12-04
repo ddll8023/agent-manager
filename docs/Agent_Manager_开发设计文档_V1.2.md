@@ -71,6 +71,7 @@ V1.2 · 正式版
 3. 打包态启动：PyInstaller onedir + electron-builder 产物可打开窗口，后端托管随包前端，渲染层正常取数。
 4. 构建链：`npm run build`（vue-tsc + vite + tsc）通过；便携 zip 可产出。
 5. 日志与设置（Phase 3，服务层脚本实测 15 项断言全通过）：账号增改删与登录发起各写一条日志；`settings` 默认值回落、越界与未登记键返回 400；登录会话有效期取自设置。
+6. 建号流程：只传 `platform` 可建号，名称按 `平台-序号` 生成、标识留空，登录后由 `/accounts/update` 补填；名称传空串返回 400。
 
 ## 2.4 未开始与阻塞
 
@@ -131,15 +132,15 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 | --- | --- | --- |
 | id | TEXT | 主键，UUID |
 | platform | TEXT | WorkBuddy / TRAE |
-| name | TEXT | 自定义名称 |
-| account_identifier | TEXT | 邮箱或平台账号 |
+| name | TEXT | 自定义名称。未填时由服务端按 `平台-序号` 生成占位名（如 `WorkBuddy-01`），永远非空 |
+| account_identifier | TEXT | 邮箱或平台账号。空串表示尚未确认，界面显示「待登录确认」 |
 | credential_id | TEXT | 凭据引用，可为空 |
 | status | TEXT | ACTIVE / DISABLED / EXPIRED / ERROR / UNKNOWN |
 | enabled | BOOLEAN | 是否启用 |
 | notes | TEXT | 备注 |
 | created_at / updated_at | DATETIME | 创建与更新时间 |
 
-状态当前只能人工修改，没有自动流转；首页「异常账号」按 `EXPIRED` / `ERROR` 统计。
+账号的建立顺序是「选平台 → 登录 → 补信息」：`name` 与 `account_identifier` 都不是建号必填项，登录成功后界面会引导补填。状态当前只能人工修改，没有自动流转；首页「异常账号」按 `EXPIRED` / `ERROR` 统计。
 
 ## 4.2 credentials
 
@@ -191,7 +192,7 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | POST | /accounts/platforms | 平台清单与能力声明 |
-| POST | /accounts/create | 添加账号 |
+| POST | /accounts/create | 添加账号，只需 `platform`；`name` 留空按规则生成 |
 | POST | /accounts/list | 账号列表 |
 | POST | /accounts/get | 账号详情 |
 | POST | /accounts/update | 修改账号名称、标识、状态、启用与备注 |
@@ -273,6 +274,6 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
-| V1.2 | 2026-12-04 | Phase 3 数据地基：新增 quota_snapshots、checkin_records、operation_logs、settings 四表；平台声明拆出 `verified_capabilities`；操作日志与系统设置两条链路打通（含前端页面）；登录会话有效期改为读设置；停用 manual 与 cookie 两种人工凭据通道，账号接口不再接收 `credential`，登录仅保留桌面窗口 |
+| V1.2 | 2026-12-04 | Phase 3 数据地基：新增 quota_snapshots、checkin_records、operation_logs、settings 四表；平台声明拆出 `verified_capabilities`；操作日志与系统设置两条链路打通（含前端页面）；登录会话有效期改为读设置；停用 manual 与 cookie 两种人工凭据通道，账号接口不再接收 `credential`，登录仅保留桌面窗口；建号只需平台，名称与标识改为登录后补填 |
 | V1.1 | 2026-12-04 | 转为正式版：删除初稿的探索性内容与重复章节，聚焦实现与进度；补充 `login_sessions`、`/logins` 接口、桌面外壳、打包与图标、验收与测试现状 |
 | V1.0 | 2026-12-03 | 初稿，明确产品方向、功能范围与技术路线 |

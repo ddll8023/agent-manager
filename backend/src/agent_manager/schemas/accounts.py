@@ -17,12 +17,22 @@ from .credential import CredentialSummary
 class AccountBase(BaseModel):
     platform: str
     name: str
+    # 空串表示尚未确认：登录成功后由用户补填，库内不用 NULL 以免与「未设置」混淆
     account_identifier: str
     notes: Optional[str] = None
 
 
-class AccountCreate(AccountBase):
-    """新建账号只建账号本身；凭据随后由登录采集，不在此入参。"""
+class AccountCreate(BaseModel):
+    """新建账号只需要平台。
+
+    `name` 留空时按 `平台-序号` 自动生成，`account_identifier` 留空表示待登录确认。
+    这样「选择平台 → 登录」是主路径，账号信息在登录之后再补。
+    """
+
+    platform: str
+    name: Optional[str] = None
+    account_identifier: Optional[str] = None
+    notes: Optional[str] = None
 
 
 class AccountUpdate(BaseModel):

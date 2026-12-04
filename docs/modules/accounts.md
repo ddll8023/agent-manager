@@ -49,21 +49,24 @@
 
 ## 关键链路
 
-**创建带凭据的账号**
+**创建账号（只选平台）**
 
 ```text
-AccountFormDrawer 提交
-  → POST /accounts/create  {platform, name, account_identifier, notes?, credential?}
+AccountFormDrawer 新增态只显示平台
+  → POST /accounts/create  {platform}
   → AccountService.create_account()
       ├─ get_platform() 校验平台已登记，未登记直接 400
-      ├─ 先 add(Account)
-      └─ 有 credential → save_credential(): CredentialPayload(secret=…) → credentials.encode() → add(Credential) → flush → 回填 credential_id
-  → 单事务 commit → 返回 AccountRead（含 credential_id 与 summary，不含明文）
+      ├─ name 为空 → _default_name()：平台-序号，跳号直到不重复（上限 999）
+      ├─ account_identifier 为空 → 存空串，语义是「待登录确认」
+      └─ 写 account.create 日志
+  → commit → 返回 AccountRead → 前端直接打开登录弹窗
 ```
 
-**更新凭据**
+**登录后补填**
 
-`AccountUpdate.credential` 有值时进入 `save_credential()`：已有 `credential_id` 且记录存在则就地覆写密文，否则新建一条并回填。因此反复改凭据不会累积记录，`credential_id` 保持不变。写入时整体重建 payload，`captured_at` 刷新为本次时间。
+`POST /accounts/update` 覆盖 `name` / `account_identifier` / `notes`。名称非空由服务端兜底（传空串直接 400）；`account_identifier` 允许置空。前端在登录成功后检查该账号标识仍为空，是则自动打开编辑抽屉引导补填。
+
+`save_credential()` 只由 `LoginService.submit_cookie` 调用：已有 `credential_id` 且记录存在则就地覆写密文，否则新建一条并回填，因此反复登录不会累积记录。
 
 **读取凭据摘要**
 
@@ -101,6 +104,7 @@ AccountFormDrawer 提交
 
 - **账号表单不接收凭据**。`AccountCreate` / `AccountUpdate` 都没有 `credential` 字段，新建成功后界面直接打开登录弹窗；更换凭据只能重新登录。
 - **凭据来源只读**。摘要由后端注入，前端不能写 `kind`；当前唯一写入方是登录会话（`cookie`），历史数据里的 `manual` 只读展示，不再产生。
+- **账号信息可后置**。`name` 与 `account_identifier` 都不是建号必填：主路径是「选平台 → 登录 → 补信息」，编辑态才渲染这两个字段与备注。
 - **平台不可改**。`AccountUpdate` 没有 `platform` 字段，前端在编辑态禁用平台单选。要换平台只能删了重建。
 - **状态字段由后端默认**。新建账号 `status=ACTIVE`、`enabled=true`，前端不传；`status` 目前没有任何自动流转逻辑，只有手工更新接口能改。
 - **删除不可逆**。账号与凭据同时物理删除，没有软删与回收站，因此界面用初始焦点在取消侧的确认框，而不是撤销提示。
