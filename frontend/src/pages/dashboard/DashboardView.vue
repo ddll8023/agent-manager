@@ -63,10 +63,10 @@
     <section v-if="platforms.length" class="platform-grid">
       <article v-for="platform in platforms" :key="platform.name" class="card am-card">
         <div class="card-head">
-          <div class="plat-badge" :class="badgeClass(platform.name)">
-            {{ badgeText(platform.name) }}
-          </div>
-          <div class="card-title">{{ platformLabel(platform.name) }}</div>
+          <span class="plat-badge" :class="`plat-badge--${platform.meta.tone}`">
+            {{ platform.meta.badge }}
+          </span>
+          <div class="card-title">{{ platform.meta.label }}</div>
           <span class="am-tag" :class="platform.active ? 'am-tag--ok' : 'am-tag--mute'">
             正常 {{ platform.active }} / {{ platform.total }}
           </span>
@@ -110,7 +110,7 @@
         <tbody>
           <tr v-for="account in accounts" :key="account.id">
             <td class="is-strong">{{ account.name }}</td>
-            <td>{{ platformLabel(account.platform) }}</td>
+            <td>{{ getPlatformMeta(account.platform).label }}</td>
             <td class="is-mono">{{ mask(account.account_identifier) }}</td>
             <td>
               <span class="am-tag" :class="`am-tag--${getStatusMeta(account.status).tone}`">
@@ -133,7 +133,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { listAccounts } from '../../api/accounts';
-import { PLATFORM_LABELS, getStatusMeta, type Account } from '../../types/account';
+import { getPlatformMeta, getStatusMeta, type Account } from '../../types/account';
 
 const accounts = ref<Account[]>([]);
 const loading = ref(false);
@@ -185,26 +185,12 @@ const platforms = computed(() => {
   }
   return Array.from(grouped, ([name, list]) => ({
     name,
+    meta: getPlatformMeta(name),
     total: list.length,
     active: list.filter((a) => a.status === 'ACTIVE').length,
     abnormal: list.filter((a) => a.status === 'EXPIRED' || a.status === 'ERROR').length,
   }));
 });
-
-function platformLabel(platform: string): string {
-  return PLATFORM_LABELS[platform] ?? platform;
-}
-
-function badgeClass(platform: string): string {
-  return platform === 'TRAE' ? 'trae' : 'wb';
-}
-
-/** 平台角标文字，未收录平台取名称前两位。 */
-function badgeText(platform: string): string {
-  if (platform === 'WorkBuddy') return 'WB';
-  if (platform === 'TRAE') return 'TR';
-  return platform.slice(0, 2).toUpperCase();
-}
 
 /** 账号标识脱敏：邮箱保留前两位与域名，其余保留首尾各两位。 */
 function mask(identifier: string): string {
@@ -330,19 +316,6 @@ function formatTime(value: string): string {
 .plat-badge {
   width: 24px;
   height: 24px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border-radius: 6px;
-  color: #fff;
-  font-size: 10.5px;
-  font-weight: 700;
-}
-.plat-badge.wb {
-  background: #2f6bff;
-}
-.plat-badge.trae {
-  background: #12a08a;
 }
 .card-title {
   font-size: 13px;

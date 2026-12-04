@@ -4,7 +4,7 @@
 
 ## 职责与入口
 
-负责账号这一实体的完整生命周期：新增、编辑、删除、启用停用，以及登录凭据的加密存储与随账号清理。界面侧提供列表浏览、抽屉表单录入、行内开关切换与危险删除确认。同时持有平台声明（`adapters/base.py`）：支持哪些平台、各平台具备哪些登录方式与能力。
+负责账号这一实体的完整生命周期：新增、编辑、删除、启用停用，以及登录凭据的加密存储与随账号清理。界面侧提供按平台分组的列表浏览（含平台分段筛选）、抽屉表单录入、行内开关切换与危险删除确认。同时持有平台声明（`adapters/base.py`）：支持哪些平台、各平台具备哪些登录方式与能力。
 
 它不负责：账号有效性检测（`/verify` 未实现，需要平台 adapter）、登录会话（见 [登录会话](auth.md)）、额度查询、签到、账号分组。这些能力一旦落地，凭据读取应通过本模块的 service 而非直接访问模型。
 
@@ -15,7 +15,7 @@
 | 侧 | 入口 |
 | --- | --- |
 | HTTP | `POST /api/v1/accounts/{create,list,get,update,delete}`，注册于 `backend/src/agent_manager/api/accounts.py` |
-| 界面 | 侧栏「账号管理」→ `frontend/src/pages/accounts/AccountsView.vue`；写入表单在 `frontend/src/components/AccountFormDrawer.vue` |
+| 界面 | 侧栏「账号管理」→ `frontend/src/pages/accounts/AccountsView.vue`（按平台分组 + 平台分段筛选）；写入表单在 `frontend/src/components/AccountFormDrawer.vue` |
 
 ## 关键实现与协作
 
@@ -31,8 +31,8 @@
 | `backend/src/agent_manager/schemas/credential.py` | `CredentialPayload`（写入结构）与 `CredentialSummary`（读取摘要） |
 | `backend/src/agent_manager/models/account.py` | `accounts` 表：平台、名称、标识、`credential_id`、状态、启用位、备注、时间戳 |
 | `backend/src/agent_manager/models/credential.py` | `credentials` 表：仅存 `encrypted_data` 密文与时间戳 |
-| `frontend/src/pages/accounts/AccountsView.vue` | 列表、空态、凭据来源列、启用开关（乐观更新）、删除确认框、抽屉开关状态 |
-| `frontend/src/components/AccountFormDrawer.vue` | 新增/编辑表单：平台单选、名称、标识、凭据、备注；编辑态展示已有凭据来源与录入时间 |
+| `frontend/src/pages/accounts/AccountsView.vue` | 按平台分组的列表（分组头承担平台角标、名称与该平台计数，表格内不设平台列）、平台分段筛选（选中值指向的平台被删空时自动回落「全部」）、空态、凭据来源列、启用开关（乐观更新）、删除确认框、抽屉开关状态与新建预选平台 |
+| `frontend/src/components/AccountFormDrawer.vue` | 新增/编辑表单：平台单选、名称、标识、凭据、备注；编辑态展示已有凭据来源与录入时间；新增态接受 `initialPlatform` 预选平台（只接受 `PLATFORM_OPTIONS` 内的值，否则回落到首项） |
 | `frontend/src/api/accounts.ts` | 五个接口的薄封装，`account_id` 以查询参数传递 |
 | `frontend/src/types/account.ts` | `Account`、`CredentialSummary` 等类型，`PLATFORM_OPTIONS`、`STATUS_META`、`CREDENTIAL_KIND_LABELS` 与判定函数 |
 

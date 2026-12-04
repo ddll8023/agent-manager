@@ -64,6 +64,35 @@ export const PLATFORM_OPTIONS: { value: string; label: string }[] = [
   { value: 'TRAE', label: 'TRAE Agent' },
 ];
 
+/** 平台视觉元数据：角标缩写与配色变体，供分组头、首页平台卡、筛选项共用。 */
+export interface PlatformMeta {
+  /** 展示名，未收录平台回显原值 */
+  label: string;
+  /** 角标缩写，最长两位 */
+  badge: string;
+  /** 配色变体，对应 tokens.css 里的 .plat-badge--<tone> */
+  tone: 'wb' | 'trae' | 'neutral';
+}
+
+/** 已收录平台的角标配置；新增平台在此登记一行即可，界面无需改动。 */
+const PLATFORM_META: Record<string, { badge: string; tone: PlatformMeta['tone'] }> = {
+  WorkBuddy: { badge: 'WB', tone: 'wb' },
+  TRAE: { badge: 'TR', tone: 'trae' },
+};
+
+/**
+ * 取平台展示元数据。后端平台字段是自由字符串，
+ * 未收录平台回退为名称前两字母 + 中性色，避免借用品牌色造成误读。
+ */
+export function getPlatformMeta(platform: string): PlatformMeta {
+  const meta = PLATFORM_META[platform];
+  return {
+    label: PLATFORM_LABELS[platform] ?? platform,
+    badge: meta?.badge ?? platform.slice(0, 2).toUpperCase(),
+    tone: meta?.tone ?? 'neutral',
+  };
+}
+
 /** 状态展示名与标签样式。 */
 export const STATUS_META: Record<AccountStatus, { label: string; tone: string }> = {
   ACTIVE: { label: '正常', tone: 'ok' },

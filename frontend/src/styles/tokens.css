@@ -25,6 +25,12 @@
   --am-err: #d92d20;
   --am-err-soft: rgba(217, 45, 32, 0.1);
 
+  /* 平台标识色：角标、分组色点、平台筛选项共用一处定义，不在组件里散落硬编码 */
+  --am-plat-wb: #2f6bff;
+  --am-plat-trae: #12a08a;
+  --am-plat-neutral: #59616d;
+  --am-plat-neutral-soft: rgba(89, 97, 109, 0.09);
+
   --am-radius: 10px;
   --am-radius-sm: 7px;
   --am-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.06);
@@ -124,6 +130,33 @@ body {
 .am-tag--brand {
   background: var(--am-brand-soft);
   color: var(--am-brand);
+}
+
+/*
+ * 平台角标：22px 方块承载两字母缩写，让平台在列表里可被扫读识别，
+ * 不必依赖整列平台名文本。tone 由 types/account.ts 的 getPlatformMeta 下发。
+ */
+.plat-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 6px;
+  background: var(--am-plat-neutral-soft);
+  color: var(--am-plat-neutral);
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.2px;
+}
+.plat-badge--wb {
+  background: var(--am-plat-wb);
+  color: #fff;
+}
+.plat-badge--trae {
+  background: var(--am-plat-trae);
+  color: #fff;
 }
 
 .am-btn {

@@ -85,6 +85,8 @@ const props = defineProps<{
   visible: boolean;
   /** 传入账号表示编辑，为 null 表示新增。 */
   account: Account | null;
+  /** 新增时的预选平台；来自「添加该平台账号」，缺省则取列表首项。 */
+  initialPlatform?: string;
 }>();
 
 const emit = defineEmits<{
@@ -151,14 +153,26 @@ watch(
   },
 );
 
-/** 按模式回填表单：编辑带入当前值，新增回到默认。 */
+/** 按模式回填表单：编辑带入当前值，新增优先用入口预选的平台。 */
 function fillForm(): void {
   const account = props.account;
-  form.platform = account?.platform ?? PLATFORM_OPTIONS[0].value;
+  form.platform = account?.platform ?? defaultPlatform();
   form.name = account?.name ?? '';
   form.account_identifier = account?.account_identifier ?? '';
   form.notes = account?.notes ?? '';
   formRef.value?.clearValidate();
+}
+
+/**
+ * 新增态的默认平台：只接受选项里存在的值，
+ * 后端平台是自由字符串，直接回填会让单选组选中态落空。
+ */
+function defaultPlatform(): string {
+  const preferred = props.initialPlatform;
+  if (preferred && PLATFORM_OPTIONS.some((option) => option.value === preferred)) {
+    return preferred;
+  }
+  return PLATFORM_OPTIONS[0].value;
 }
 
 /** 关闭后清空，避免下次打开闪现上一次内容。 */

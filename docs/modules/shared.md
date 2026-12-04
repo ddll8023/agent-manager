@@ -45,9 +45,9 @@
 
 | 分组 | 内容 |
 | --- | --- |
-| `--am-*` 令牌 | 背景/面板/边框/三级文字、品牌与状态色（含 `-soft` 底）、圆角、阴影、侧栏宽、过渡时长、字体栈、`--am-form-gap` |
+| `--am-*` 令牌 | 背景/面板/边框/三级文字、品牌与状态色（含 `-soft` 底）、平台标识色 `--am-plat-wb/-trae/-neutral`（`neutral` 另带 `-soft` 底，供角标未收录态使用）、圆角、阴影、侧栏宽、过渡时长、字体栈、`--am-form-gap` |
 | `--el-*` 覆盖 | `--el-color-primary`、`--el-border-radius-base`，以及 danger / success 的基础色与 light-3/5/9 色阶（EP 的浅色变体是预编译值，只改基色会导致 hover 与浅底出现第二套红/绿） |
-| `am-*` 原子类 | `.am-card`、`.am-tag`（含 `--ok/--warn/--err/--mute/--brand`）、`.am-btn`（含 `--primary`）、`.am-table` |
+| `am-*` 原子类 | `.am-card`、`.am-tag`（含 `--ok/--warn/--err/--mute/--brand`）、`.am-btn`（含 `--primary`）、`.am-table`、`.plat-badge`（平台角标，含 `--wb/--trae`，未收录平台落中性色） |
 | 全局基础 | `box-sizing` 归一、`html/body/#app` 高度链、滚动条、`prefers-reduced-motion` 下关闭过渡 |
 
 约束：新页面优先组合 `am-*` 类与令牌；确需新取值时加令牌而不是写死色值，否则 Element Plus 控件与手写区块会出现两套色阶。
