@@ -2,7 +2,7 @@
  * 登录会话类型，字段与 backend/src/agent_manager/schemas/logins.py 对齐。
  */
 
-/** 登录方式。oauth 为插件授权（WorkBuddy），external 为窗口登录回传 Cookie。 */
+/** 登录方式。oauth 为插件授权（WorkBuddy），external 为窗口登录回传 Cookie（TRAE、Qoder CN）。 */
 export type LoginMode = 'oauth' | 'external';
 
 /** 会话状态。 */

@@ -21,7 +21,7 @@
 | 通道 | 平台 | 机制 |
 | --- | --- | --- |
 | `oauth` | WorkBuddy | 后端创建插件授权拿登录页地址 → 外壳打开 → 后端轮询换 token 并取账号身份 |
-| `external` | TRAE | 主进程开独立分区窗口登录，轮询该分区 Cookie，命中后回调 `/logins/submit` |
+| `external` | TRAE、Qoder CN | 主进程开独立分区窗口登录，轮询该分区 Cookie，命中后回调 `/logins/submit` |
 
 `manual`（手工粘贴凭据）与 `cookie`（用户自行粘贴 Cookie）均已停用：账号表单不接收凭据，登录弹窗也不提供粘贴框。
 
@@ -98,7 +98,7 @@ TRAE 的接口鉴权用 `Authorization: Cloud-IDE-JWT`，这个值不在 Cookie 
 | `frontend/src/components/LoginDialog.vue` | 按平台声明的 `oauth` / `external` 分支：前者打开系统浏览器授权，后者开窗口登录；轮询会话状态 |
 | `frontend/src/types/desktop.d.ts` | `window.desktop` 类型；浏览器态为 undefined |
 
-平台声明来自 `adapters/base.py`：WorkBuddy 为 `oauth`，TRAE 为 `external`。界面通过 `POST /accounts/platforms` 读取，不硬编码；声明为空时弹窗直接提示该平台无可用登录方式，不渲染按钮。
+平台声明来自 `adapters/base.py`：WorkBuddy 为 `oauth`，TRAE 与 Qoder CN 为 `external`。界面通过 `POST /accounts/platforms` 读取，不硬编码；声明为空时弹窗直接提示该平台无可用登录方式，不渲染按钮。
 
 `LoginMode` 为 `oauth` 与 `external`，`/logins/start` 传平台未声明的方式会被 422 拒绝；`LoginRead.mode` 是字符串，用于读回历史记录的 `manual` / `cookie`。
 
@@ -111,7 +111,7 @@ start → awaiting_user ──后端轮询换到 token──→ success（写凭
                       ├─超过设置的有效期───────→ expired
                       └─授权接口报错──────────→ failed（network）
 
-external（TRAE）
+external（TRAE / Qoder CN）
 start → awaiting_user ──主进程命中会话 Cookie──→ success
                       ├─窗口被关闭──────────────→ failed（network）
                       ├─超过设置的有效期（默认 10 分钟）→ expired
@@ -126,7 +126,7 @@ start → awaiting_user ──主进程命中会话 Cookie──→ success
 | --- | --- | --- |
 | 会话状态 | `services/logins.py` | 终态 `{success, failed, expired}` 不可再改；超时由 `get()` 兜底改写 |
 | 登录态分区 | Electron `persist:login-<accountId>` | 每账号一个，落在便携数据目录的 `electron/Partitions/` 下；关闭窗口不清理 |
-| 凭据 | 经 `AccountService.save_credential()` | 唯一调用方是本模块：WorkBuddy 存 `oauth`，TRAE 有令牌时存 `token`，取不到令牌时存 `cookie` |
+| 凭据 | 经 `AccountService.save_credential()` | 唯一调用方是本模块：WorkBuddy 存 `oauth`，TRAE 有令牌时存 `token`，取不到令牌时存 `cookie`，Qoder CN 只回传 Cookie、存 `cookie` |
 | 账号标识 | `services/identity.py` 的 `resolve()`；TRAE 另有 `GetUserInfo` 回填 | 探测路径只在标识为空时回填；TRAE 的平台返回值会覆盖历史标识（该字段系统专写，历史值来自误抓时期） |
 | 平台域名映射 | `login-window.ts` 的 `PLATFORM_DOMAINS` | 决定提交哪些 Cookie；新增平台必须同步 |
 

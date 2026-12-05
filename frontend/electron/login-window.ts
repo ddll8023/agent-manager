@@ -40,6 +40,7 @@ const SESSION_COOKIE_NAMES = [
   'keycloak',
   'access_token',
   'refresh_token',
+  'qodersessioncookie',
 ];
 
 /** 埋点与设备指纹前缀：名字像会话，实际与登录无关。 */
@@ -60,6 +61,7 @@ const MIN_SESSION_VALUE_LENGTH = 8;
 const PLATFORM_DOMAINS: Record<string, string[]> = {
   WorkBuddy: ['workbuddy', 'codebuddy'],
   TRAE: ['trae'],
+  'Qoder CN': ['qoder.com.cn', 'qoder.cn'],
 };
 
 export interface LoginParams {

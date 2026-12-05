@@ -9,10 +9,10 @@ credentials 表。
 
 - `oauth`（WorkBuddy）：后端创建授权拿登录页地址，外壳打开它，用户完成后由
   本模块轮询换 token，并顺带取回账号身份。一条通道同时解决「凭据是谁的」。
-- `external`（TRAE）：外壳开分区窗口登录，主进程回传会话 Cookie 到 `/logins/submit`。
-  TRAE 的完成判定除 Cookie 外还认页面存储里的 JWT，回传内容因此可能带
-  `access_token` 与 `cookie_expires_at`；标识与打码手机号由 `GetUserInfo` 取回，
-  并覆盖历史值。
+- `external`（TRAE、Qoder CN）：外壳开分区窗口登录，主进程回传会话 Cookie 到
+  `/logins/submit`。TRAE 的完成判定除 Cookie 外还认页面存储里的 JWT，回传内容
+  因此可能带 `access_token` 与 `cookie_expires_at`；标识与打码手机号由
+  `GetUserInfo` 取回，并覆盖历史值。Qoder CN 只回传 Cookie。
 
 手工录入凭据与用户自行粘贴 Cookie 的入口均已停用。后端不启动浏览器，
 只在外壳打开登录页后做服务端轮询。

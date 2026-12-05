@@ -28,6 +28,7 @@
   /* 平台标识色：角标、分组色点、平台筛选项共用一处定义，不在组件里散落硬编码 */
   --am-plat-wb: #2f6bff;
   --am-plat-trae: #12a08a;
+  --am-plat-qoder: #6f5bd6;
   --am-plat-neutral: #59616d;
   --am-plat-neutral-soft: rgba(89, 97, 109, 0.09);
 
@@ -156,6 +157,10 @@ body {
 }
 .plat-badge--trae {
   background: var(--am-plat-trae);
+  color: #fff;
+}
+.plat-badge--qoder {
+  background: var(--am-plat-qoder);
   color: #fff;
 }
 

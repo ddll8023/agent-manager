@@ -27,7 +27,7 @@ class LoginMode(str, Enum):
 
     - `oauth`：平台插件授权。后端创建授权、外壳打开登录页、后端轮询换 token。
       能同时拿到令牌与账号身份，WorkBuddy 走这条。
-    - `external`：外壳开窗口登录后回传 Cookie，只有令牌不可用时才用，TRAE 仍走这条。
+    - `external`：外壳开窗口登录后回传 Cookie，只有令牌不可用时才用；TRAE 与 Qoder CN 走这条。
 
     manual（手工粘贴凭据）与 cookie（用户自行粘贴浏览器 Cookie）已停用；
     `login_sessions.mode` 存字符串，历史记录的 manual / cookie 由
@@ -93,6 +93,21 @@ PLATFORMS: dict[str, PlatformSpec] = {
             PlatformCapability.CHECKIN,
         }),
         login_url="https://www.trae.cn",
+    ),
+    "Qoder CN": PlatformSpec(
+        key="Qoder CN",
+        display_name="Qoder CN",
+        # 国内站与 qoder.com.cn 共用登录页；额度与签到尚未接入
+        login_modes=(LoginMode.EXTERNAL,),
+        capabilities=frozenset({
+            PlatformCapability.LOGIN,
+            PlatformCapability.QUOTA,
+        }),
+        # 登录已在本机实测通过；额度与签到尚未接入
+        verified_capabilities=frozenset({
+            PlatformCapability.LOGIN,
+        }),
+        login_url="https://qoder.com.cn/users/sign-in",
     ),
 }
 

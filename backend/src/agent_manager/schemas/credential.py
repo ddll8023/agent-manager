@@ -3,9 +3,9 @@
 
 凭据明文只出现在写入路径：由登录会话写入，账号接口不接收凭据。
 
-两种写入形态：`oauth`（WorkBuddy 插件授权换到的令牌）与 `token`（TRAE 窗口里取到的
-访问令牌，同时保留会话 Cookie——TRAE 的接口用 Cookie 即可鉴权，令牌只是兜底）。
-`cookie` 用于窗口登录未取到令牌的情形，`manual` 只用于读回历史数据。
+写入形态有三种：`oauth`（WorkBuddy 插件授权换到的令牌）、`token`（TRAE 窗口里取到的
+访问令牌，同时保留会话 Cookie——TRAE 的接口用 Cookie 即可鉴权，令牌只是兜底）、
+`cookie`（窗口登录未取到令牌，Qoder CN 只走这条）。`manual` 只用于读回历史数据。
 
 读取侧只暴露 `CredentialSummary`，不含 secret、cookie 值与令牌。
 
@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 class CredentialKind(str, Enum):
     """凭据来源。
 
-    manual / cookie 为历史形态，oauth 为当前唯一写入路径（授权换 token）。
+    manual 为历史形态；oauth（WorkBuddy）、token（TRAE）、cookie（未取到令牌或 Qoder CN）为当前写入形态。
     """
     MANUAL = "manual"
     COOKIE = "cookie"

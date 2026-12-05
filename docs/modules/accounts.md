@@ -96,7 +96,7 @@ AccountFormDrawer 新增态只显示平台
 | 账号记录 | `services/accounts.py` | 唯一写入方；`id` 由 service 生成 UUID，不由客户端指定 |
 | 凭据密文 | `services/accounts.py` 的 `save_credential()` | 与账号同事务；一个账号最多一条，`credential_id` 为空表示尚未录入凭据 |
 | 凭据编解码 | `services/credentials.py` | 唯一加解密入口；`core/security.py` 只提供 Fernet，不感知结构 |
-| 平台声明 | `adapters/base.py` 的 `PLATFORMS` | 只读定义；创建账号必须命中，界面选项 `PLATFORM_OPTIONS` 暂为前端常量，待登录功能落地后由接口下发 |
+| 平台声明 | `adapters/base.py` 的 `PLATFORMS` | 只读定义；创建账号必须命中。界面选项 `PLATFORM_OPTIONS` 仍为前端常量，与 `PLATFORMS` 手工同步；新增平台两处都要登记 |
 | 启用开关的界面值 | `AccountsView.vue` 的 `onToggle()` | 先改本地再发请求，失败回滚到切换前的值并提示；请求期间同行开关置 loading 防重复 |
 | 表单内容 | `AccountFormDrawer.vue` 的 `form` | 打开时按模式回填，关闭后清空；提交失败不清空 |
 

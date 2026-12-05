@@ -4,7 +4,7 @@
 import type { LoginMode } from './login';
 
 /** 平台标识。后端存自由字符串，这里按首期支持范围给出可选项。 */
-export type Platform = 'WorkBuddy' | 'TRAE';
+export type Platform = 'WorkBuddy' | 'TRAE' | 'Qoder CN';
 
 /** 账号状态，见设计文档 2.3。 */
 export type AccountStatus = 'ACTIVE' | 'DISABLED' | 'EXPIRED' | 'ERROR' | 'UNKNOWN';
@@ -52,42 +52,46 @@ export interface AccountUpdatePayload {
   notes?: string | null;
 }
 
-/** 平台展示名，未收录的平台直接回显原值。 */
-export const PLATFORM_LABELS: Record<string, string> = {
-  WorkBuddy: 'WorkBuddy',
-  TRAE: 'TRAE Agent',
-};
-
-/** 平台选项：仅两项，界面用单选组平铺，不做下拉。 */
-export const PLATFORM_OPTIONS: { value: string; label: string }[] = [
-  { value: 'WorkBuddy', label: 'WorkBuddy' },
-  { value: 'TRAE', label: 'TRAE Agent' },
-];
-
-/** 平台视觉元数据：角标缩写与配色变体，供分组头、首页平台卡、筛选项共用。 */
+/** 平台视觉元数据：展示名、角标缩写与配色变体，供分组头、首页平台卡、筛选项共用。 */
 export interface PlatformMeta {
   /** 展示名，未收录平台回显原值 */
   label: string;
   /** 角标缩写，最长两位 */
   badge: string;
   /** 配色变体，对应 tokens.css 里的 .plat-badge--<tone> */
-  tone: 'wb' | 'trae' | 'neutral';
+  tone: 'wb' | 'trae' | 'qoder' | 'neutral';
 }
 
-/** 已收录平台的角标配置；新增平台在此登记一行即可，界面无需改动。 */
-const PLATFORM_META: Record<string, { badge: string; tone: PlatformMeta['tone'] }> = {
-  WorkBuddy: { badge: 'WB', tone: 'wb' },
-  TRAE: { badge: 'TR', tone: 'trae' },
-};
+/**
+ * 已收录平台的唯一登记处；新增平台时先补 `Platform`，再在此补一行，
+ * `satisfies` 会强制两者一致。标签与表单选项由这里派生。
+ */
+const PLATFORM_META = {
+  WorkBuddy: { label: 'WorkBuddy', badge: 'WB', tone: 'wb' },
+  TRAE: { label: 'TRAE Agent', badge: 'TR', tone: 'trae' },
+  'Qoder CN': { label: 'Qoder CN', badge: 'QC', tone: 'qoder' },
+} as const satisfies Record<Platform, PlatformMeta>;
+
+/** 已登记平台的展示名；未知平台由 getPlatformMeta 回退为原值。 */
+export const PLATFORM_LABELS: Record<Platform, string> = Object.fromEntries(
+  Object.entries(PLATFORM_META).map(([platform, meta]) => [platform, meta.label] as const),
+) as Record<Platform, string>;
+
+/** 平台选项在常量中维护，界面用单选组平铺，不做下拉。 */
+export const PLATFORM_OPTIONS: { value: string; label: string }[] = Object.entries(
+  PLATFORM_META,
+).map(([value, meta]) => ({ value, label: meta.label }));
 
 /**
  * 取平台展示元数据。后端平台字段是自由字符串，
  * 未收录平台回退为名称前两字母 + 中性色，避免借用品牌色造成误读。
  */
 export function getPlatformMeta(platform: string): PlatformMeta {
-  const meta = PLATFORM_META[platform];
+  const meta = Object.prototype.hasOwnProperty.call(PLATFORM_META, platform)
+    ? PLATFORM_META[platform as Platform]
+    : undefined;
   return {
-    label: PLATFORM_LABELS[platform] ?? platform,
+    label: meta?.label ?? platform,
     badge: meta?.badge ?? platform.slice(0, 2).toUpperCase(),
     tone: meta?.tone ?? 'neutral',
   };
