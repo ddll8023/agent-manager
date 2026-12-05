@@ -44,6 +44,12 @@ const router = createRouter({
           meta: { title: '操作日志', desc: '系统操作与异常记录' },
         },
         {
+          path: 'reports',
+          name: 'reports',
+          component: () => import('../pages/reports/ReportsView.vue'),
+          meta: { title: '额度与用量', desc: '平台与账号额度、本期消耗与趋势' },
+        },
+        {
           path: 'settings',
           name: 'settings',
           component: () => import('../pages/settings/SettingsView.vue'),

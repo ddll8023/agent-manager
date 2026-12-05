@@ -22,8 +22,18 @@ export interface LogQuery {
   operation?: string | null;
   status?: string | null;
   keyword?: string | null;
+  /** 带时区的 ISO 串；后端换算为 naive UTC 后比较 */
+  start_at?: string | null;
+  end_at?: string | null;
   page: number;
   page_size: number;
+}
+
+/** CSV 导出结果；truncated 表示超过单次上限。 */
+export interface LogExport {
+  filename: string;
+  content: string;
+  truncated: boolean;
 }
 
 export interface LogPage {

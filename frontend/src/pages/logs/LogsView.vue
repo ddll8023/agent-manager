@@ -7,13 +7,18 @@
     <div class="toolbar">
       <h2>操作日志</h2>
       <span class="note">{{ total }} 条</span>
-      <button class="am-btn" :disabled="loading" @click="load">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M21 12a9 9 0 1 1-3-6.7" />
-          <path d="M21 3v6h-6" />
-        </svg>
-        {{ loading ? '刷新中' : '刷新' }}
-      </button>
+      <div class="toolbar-actions">
+        <button class="am-btn" :disabled="exporting" @click="exportCsv">
+          {{ exporting ? '导出中' : '导出 CSV' }}
+        </button>
+        <button class="am-btn" :disabled="loading" @click="load">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-3-6.7" />
+            <path d="M21 3v6h-6" />
+          </svg>
+          {{ loading ? '刷新中' : '刷新' }}
+        </button>
+      </div>
     </div>
 
     <section class="filters am-card">
@@ -32,6 +37,15 @@
         <el-option label="成功" value="success" />
         <el-option label="失败" value="failed" />
       </el-select>
+      <el-date-picker
+        v-model="draft.range"
+        class="field field--date"
+        type="daterange"
+        value-format="YYYY-MM-DD"
+        start-placeholder="开始日期"
+        end-placeholder="结束日期"
+        unlink-panels
+      />
       <el-input
         v-model="draft.keyword"
         class="field field--wide"
@@ -69,7 +83,7 @@
         </thead>
         <tbody>
           <tr v-for="row in rows" :key="row.id">
-            <td class="is-mono">{{ formatTime(row.created_at) }}</td>
+            <td class="is-mono">{{ toLocalSecond(row.created_at) }}</td>
             <td class="is-strong">{{ row.operation_label }}</td>
             <td>
               <span class="am-tag" :class="`am-tag--${getLogStatusMeta(row.status).tone}`">
@@ -103,7 +117,7 @@
     <el-dialog v-model="detailVisible" title="日志详情" width="520px">
       <dl v-if="detail" class="detail">
         <dt>时间</dt>
-        <dd class="is-mono">{{ formatTime(detail.created_at) }}</dd>
+        <dd class="is-mono">{{ toLocalSecond(detail.created_at) }}</dd>
         <dt>操作</dt>
         <dd>{{ detail.operation_label }}（{{ detail.operation }}）</dd>
         <dt>状态</dt>
@@ -122,8 +136,10 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue';
-import { getLog, listLogOperations, listLogs } from '../../api/logs';
+import { ElMessage } from 'element-plus';
+import { exportLogs, getLog, listLogOperations, listLogs } from '../../api/logs';
 import { listAccounts } from '../../api/accounts';
+import { toLocalSecond } from '../../utils/datetime';
 import {
   getLogStatusMeta,
   type LogOperation,
@@ -139,6 +155,7 @@ const total = ref(0);
 const page = ref(1);
 const pageSize = 20;
 const loading = ref(false);
+const exporting = ref(false);
 const error = ref('');
 
 /** 筛选输入与已生效条件分开：改输入不立刻查询，点「查询」才生效。 */
@@ -147,6 +164,7 @@ const draft = reactive({
   operation: '',
   status: '',
   keyword: '',
+  range: null as string[] | null,
 });
 
 const detailVisible = ref(false);
@@ -154,6 +172,7 @@ const detail = ref<OperationLog | null>(null);
 
 /** 组装查询条件，空串转 null 表示不限制。 */
 function buildQuery(): LogQuery {
+  const [start, end] = draft.range ?? [];
   return {
     page: page.value,
     page_size: pageSize,
@@ -161,6 +180,9 @@ function buildQuery(): LogQuery {
     operation: draft.operation || null,
     status: draft.status || null,
     keyword: draft.keyword.trim() || null,
+    // 按本地日期选择，转成带时区的 ISO 串交给后端换算
+    start_at: start ? new Date(`${start}T00:00:00`).toISOString() : null,
+    end_at: end ? new Date(`${end}T23:59:59.999`).toISOString() : null,
   };
 }
 
@@ -189,7 +211,30 @@ async function reset(): Promise<void> {
   draft.operation = '';
   draft.status = '';
   draft.keyword = '';
+  draft.range = null;
   await apply();
+}
+
+/** 按当前筛选条件导出 CSV；超过后端上限时提示已截断。 */
+async function exportCsv(): Promise<void> {
+  exporting.value = true;
+  try {
+    const result = await exportLogs(buildQuery());
+    const blob = new Blob([result.content], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = result.filename;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    if (result.truncated) {
+      ElMessage.warning('超过 5000 条，导出内容已截断');
+    }
+  } catch (err) {
+    ElMessage.error((err as Error).message);
+  } finally {
+    exporting.value = false;
+  }
 }
 
 async function openDetail(row: OperationLog): Promise<void> {
@@ -205,10 +250,6 @@ async function openDetail(row: OperationLog): Promise<void> {
 /** 账号已删除时没有名称，用 id 前缀说明来源，避免显示空白。 */
 function accountFallback(row: OperationLog): string {
   return row.account_id ? `已删除账号 ${row.account_id.slice(0, 8)}` : '—';
-}
-
-function formatTime(value: string): string {
-  return value.replace('T', ' ').slice(0, 19);
 }
 
 onMounted(async () => {
@@ -242,8 +283,11 @@ onMounted(async () => {
   font-size: 11.5px;
   color: var(--am-text-3);
 }
-.toolbar .am-btn {
+.toolbar-actions {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .filters {
   display: flex;
@@ -260,6 +304,9 @@ onMounted(async () => {
 }
 .field--wide {
   width: 200px;
+}
+.field--date {
+  width: 240px;
 }
 .alert {
   display: flex;

@@ -10,7 +10,7 @@
 「暂无数据」这类看起来正常、实际永远为空的结果。
 """
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -25,8 +25,10 @@ from . import credentials as credential_store
 from .accounts import AccountService
 from .operation_logs import OperationLogService
 
-# 单次查询扫描的明细行上限：额度历史只用于还原最近状态，不做全量统计
+# 最新快照扫描的行数上限：只用于还原最近状态，不做全量统计
 MAX_SCAN_ROWS = 2000
+# 单账号历史导出的行数上限，避免异常数据把响应体撑大
+MAX_HISTORY_ROWS = 5000
 
 # 平台 → 额度客户端。新增平台时在此登记一行，服务层不按平台名分支；
 # 三个客户端函数签名一致（令牌、uid、域），差异留在各自适配器内部。
@@ -96,6 +98,43 @@ class QuotaService:
         OperationLogService.record(db, "quota.refresh", account_id=account.id, message=detail)
         db.commit()
         return snapshots
+
+    @staticmethod
+    def history(
+        db: Session, account_id: str, days: int | None = None
+    ) -> list[dict]:
+        """按 `fetched_at` 升序返回账号快照批次，供报表趋势使用。
+
+        `days` 为空表示全部时间；同一批刷新的多行归入同一个批次，
+        批次内 `remaining_total` 只在单位一致时给出。
+        """
+        query = db.query(QuotaSnapshot).filter(QuotaSnapshot.account_id == account_id)
+        if days:
+            query = query.filter(
+                QuotaSnapshot.fetched_at >= datetime.utcnow() - timedelta(days=days)
+            )
+        rows = (
+            query.order_by(QuotaSnapshot.fetched_at.asc())
+            .limit(MAX_HISTORY_ROWS)
+            .all()
+        )
+
+        batches: dict[datetime, list[QuotaSnapshot]] = {}
+        order: list[datetime] = []
+        for row in rows:
+            if row.fetched_at not in batches:
+                batches[row.fetched_at] = []
+                order.append(row.fetched_at)
+            batches[row.fetched_at].append(row)
+
+        return [
+            {
+                "fetched_at": stamp,
+                "remaining_total": _sum_remaining(batches[stamp]),
+                "snapshots": batches[stamp],
+            }
+            for stamp in order
+        ]
 
     @staticmethod
     def latest(db: Session, account_id: str | None = None) -> list[dict]:

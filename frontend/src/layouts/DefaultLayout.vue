@@ -111,6 +111,11 @@ const navSections: { label: string; items: NavItem[] }[] = [
         paths: ['M4 6h16M4 12h16M4 18h10'],
       },
       {
+        name: 'reports',
+        title: '额度与用量',
+        paths: ['M4 20V10M10 20V4M16 20v-7M22 20H2'],
+      },
+      {
         name: 'settings',
         title: '系统设置',
         paths: [

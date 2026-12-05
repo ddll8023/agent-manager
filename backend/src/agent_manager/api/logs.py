@@ -4,11 +4,13 @@
 筛选条件放在请求体（字段多，走查询串会过长），资源标识仍走查询参数，
 与账号、登录接口的约定保持一致。
 """
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from ..db.session import get_db
-from ..schemas.logs import LogOperationRead, LogPage, LogQuery, LogRead
+from ..schemas.logs import LogExportRead, LogOperationRead, LogPage, LogQuery, LogRead
 from ..services.operation_logs import OPERATIONS, OperationLogService
 from .response import ApiResponse, success
 
@@ -23,12 +25,30 @@ def list_logs(payload: LogQuery, db: Session = Depends(get_db)):
         operation=payload.operation,
         status=payload.status,
         keyword=payload.keyword,
+        start_at=payload.start_at,
+        end_at=payload.end_at,
         page=payload.page,
         page_size=payload.page_size,
     )
     return success(
         LogPage(items=items, total=total, page=payload.page, page_size=payload.page_size)
     )
+
+
+@router.post("/export", response_model=ApiResponse[LogExportRead])
+def export_logs(payload: LogQuery, db: Session = Depends(get_db)):
+    """按当前筛选条件导出 CSV，返回内容与是否截断。"""
+    content, truncated = OperationLogService.export(
+        db,
+        account_id=payload.account_id,
+        operation=payload.operation,
+        status=payload.status,
+        keyword=payload.keyword,
+        start_at=payload.start_at,
+        end_at=payload.end_at,
+    )
+    filename = f"operation-logs-{datetime.now().strftime('%Y%m%d-%H%M%S')}.csv"
+    return success(LogExportRead(filename=filename, content=content, truncated=truncated))
 
 
 @router.post("/operations", response_model=ApiResponse[list[LogOperationRead]])

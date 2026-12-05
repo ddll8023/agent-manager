@@ -22,6 +22,13 @@ export interface AccountQuota {
   snapshots: QuotaSnapshot[];
 }
 
+/** 一次刷新对应的历史批次，按 fetched_at 升序。 */
+export interface QuotaHistoryBatch {
+  fetched_at: string;
+  remaining_total: number | null;
+  snapshots: QuotaSnapshot[];
+}
+
 /** 额度分组展示名；平台新增分组时回显原始标识。 */
 const QUOTA_TYPE_LABELS: Record<string, string> = {
   plan_base: '套餐基础',

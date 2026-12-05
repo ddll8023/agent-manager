@@ -56,8 +56,8 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `frontend/src/layouts/DefaultLayout.vue` | 左侧导航（三组六项，图标为内联 path 数组）、服务状态条、顶栏标题与说明；内容区放 `<router-view>` |
-| `frontend/src/router/index.ts` | 六条子路由挂在布局下，`/` 重定向 `/dashboard`，未匹配路径兜底回首页 |
+| `frontend/src/layouts/DefaultLayout.vue` | 左侧导航（三组七项，图标为内联 path 数组）、服务状态条、顶栏标题与说明；内容区放 `<router-view>` |
+| `frontend/src/router/index.ts` | 七条子路由挂在布局下，`/` 重定向 `/dashboard`，未匹配路径兜底回首页 |
 | `frontend/src/stores/index.ts` | 仅导出 Pinia 实例，当前没有定义任何 store，页面状态都在组件内 |
 
 标题与副标题只在一处维护：路由 `meta.title` / `meta.desc`，顶栏读取；导航项文字来自布局内的 `navSections` 常量。两者都改才一致，新增页面需要同时落到这两处。
