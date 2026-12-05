@@ -34,7 +34,7 @@ V1.5 · 正式版
 | WorkBuddy | P0 | 账号与登录已接入；额度查询、签到状态与签到领取均已实测通过 |
 | TRAE Agent | P0 | 账号与登录、额度、签到与领取均已实测通过；Cookie 直接鉴权；标识与打码手机号由平台接口回填 |
 | ZCode | P2 | 预留，未接入 |
-| Qoder CN | P2 | 账号与登录已实测通过；额度、签到未接入 |
+| Qoder CN | P2 | 账号与登录、额度、签到与领取均已实测通过；Cookie 直接鉴权；uid 由网页额度接口回填 |
 
 # 2. 开发进度
 
@@ -57,9 +57,9 @@ V1.5 · 正式版
 | --- | --- | --- | --- | --- |
 | 首页总览 | 可用 | 读三类本地接口 | 可用 | 账号、额度快照、签到记录均在前端聚合；首页不调用平台接口 |
 | 账号管理 | 可用 | 已实现 | 可用 | 增删改查、启用停用、备注、凭据加密；缺有效性检测 |
-| 登录与凭据采集 | 可用 | 已实现 | 可用 | WorkBuddy 走插件授权（同时拿到令牌与身份），TRAE 与 Qoder CN 走窗口登录；`success` 不代表令牌可用 |
-| 额度管理 | 可用 | 已实现 | 可用（WorkBuddy / TRAE） | 查询平台额度并按分组落快照；两平台均已实测 |
-| 签到管理 | 可用 | 已实现 | 可用（WorkBuddy / TRAE） | 两平台状态与领取均已实测；仅逐账号手动，无批量与调度 |
+| 登录与凭据采集 | 可用 | 已实现 | 可用 | WorkBuddy 走插件授权（同时拿到令牌与身份），TRAE 与 Qoder CN 走窗口登录；Qoder CN 的 uid 由网页额度接口回填；`success` 不代表令牌可用 |
+| 额度管理 | 可用 | 已实现 | 可用（WorkBuddy / TRAE / Qoder CN） | 查询平台额度并按分组落快照；Qoder CN 走网页 Cookie 接口，三类资源块均已实测 |
+| 签到管理 | 可用 | 已实现 | 可用（WorkBuddy / TRAE / Qoder CN） | 三个平台状态与领取均已实测；仅逐账号手动，无批量与调度 |
 | 操作日志 | 可用 | 已实现 | 可用 | 账号、登录、设置、额度刷新、签到五类操作自动写入 |
 | 系统设置 | 可用 | 已实现 | 可用 | 登录会话有效期一项真实生效；运行信息只读展示 |
 
@@ -124,15 +124,15 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 
 `manual` 与 `cookie` 两种人工通道均已停用：账号表单不接收凭据，登录弹窗也不再提供 Cookie 粘贴。当前 `LoginMode` 为 `oauth`（WorkBuddy 插件授权）与 `external`（TRAE / Qoder CN 窗口登录），`/logins/start` 传入平台未声明的方式直接 422；`LoginRead.mode` 按字符串返回，用于读回历史记录的 `manual` / `cookie` 取值。
 
-`capabilities` 只表示「平台自身具备什么」，来自产品文档与站点观察；`verified_capabilities` 表示「本机实测通过什么」。当前 WorkBuddy 为 `login` + `quota` + `checkin`，TRAE 为 `quota` + `checkin`，Qoder CN 为 `login`。两者必须分开读：把声明当实现用，界面就会渲染出必然失败的按钮。
+`capabilities` 只表示「平台自身具备什么」，来自产品文档与站点观察；`verified_capabilities` 表示「本机实测通过什么」。当前 WorkBuddy 三项全部实测，TRAE 的 `quota` / `checkin` 已实测，Qoder CN 的 `login` / `quota` / `checkin` 已实测。两者必须分开读：把声明当实现用，界面就会渲染出必然失败的按钮。
 
-额度与签到的实现集中在 `adapters/workbuddy/billing.py`，与 `oauth.py` 分开：授权是登录链路，额度与签到是凭据使用链路，失败处理与错误码完全不同。平台路径前缀不一致——额度摘要在 `/billing/meter/...`，签到在 `/v2/billing/meter/...`，实测给额度路径加 `/v2` 返回 404，改动前必须逐条复测。
+额度与签到的实现按平台分在 `adapters/<platform>/billing.py`，与登录链路分开：WorkBuddy 三条接口都在 `copilot.tencent.com`，TRAE 的额度与签到分属两个域名，Qoder CN 走 `qoder.com.cn` 的网页 Cookie 接口。路径前缀、鉴权头与错误码都按平台复测，不按统一模板套。
 
-签到的「状态查询」与「领取」按两个判定处理：已验证时界面正常渲染；未实测时仍允许点击但标注「未实测」，由 `CheckinStatusRead.claim_verified` 下发该状态。理由是若要求先验证再允许调用，领取入口会被自己锁死——领取是唯一能产出验证结果的动作。WorkBuddy 的三项能力现已全部实测，`claim_verified` 恒为真；该字段保留给后续接入的平台。无适配器的平台（当前 Qoder CN）在服务层直接拒绝，不进入这条路径。
+签到的「状态查询」与「领取」按两个判定处理：已验证时界面正常渲染；未实测时仍允许点击但标注「未实测」，由 `CheckinStatusRead.claim_verified` 下发该状态。理由是若要求先验证再允许调用，领取入口会被自己锁死——领取是唯一能产出验证结果的动作。WorkBuddy、TRAE 与 Qoder CN 均已实测，`claim_verified` 当前恒为真；该字段保留给后续接入的平台。三个已登记平台都已有额度与签到适配器，未登记平台在创建账号时即被拒绝，不进入这条路径。
 
 ## 3.4 前端信息架构
 
-六条路由：`/dashboard`、`/accounts`、`/quotas`、`/checkins`、`/logs`、`/settings`，当前全部可用。首页只读本地数据（账号、额度快照、签到记录），额度页与签到页各自承担平台查询：额度页打开读本地快照、点刷新才请求平台；签到页打开即实时查询状态。
+六条路由：`/dashboard`、`/accounts`、`/quotas`、`/checkins`、`/logs`、`/settings`，当前全部可用。首页只读本地数据（账号、额度快照、签到记录），额度页与签到页各自承担平台查询：额度页打开读本地快照、点卡片「刷新额度」才请求平台；签到页打开即实时查询状态。
 
 # 4. 数据模型
 
@@ -283,7 +283,7 @@ FastAPI → SQLAlchemy → SQLite（<data>/agent_manager.db）
 
 # 9. 风险与待确认
 
-1. **平台接口是最大风险**。WorkBuddy 的额度摘要与签到状态已实测通过，但两者都是官方插件通道而非公开 API，第三方复用存在条款与稳定性风险；签到领取已于同日实测通过。TRAE 的额度与签到状态已实测通过（2026-12-04，仅带 `Cloud-IDE-JWT` 即可，不需要设备头），签到领取未实测；令牌 8 小时过期是新的稳定性风险。
+1. **平台接口是最大风险**。WorkBuddy 的额度摘要与签到状态已实测通过，但两者都是官方插件通道而非公开 API，第三方复用存在条款与稳定性风险；签到领取已于同日实测通过。TRAE 的额度、签到状态与领取均已实测：额度与状态只带会话 Cookie 或 `Cloud-IDE-JWT` 即可，领取另需设备头与 `req_source`；令牌 8 小时过期是稳定性风险。Qoder CN 走网页同源 Cookie 接口，登录、额度、签到均已实测，但接口未公开、变更风险高于官方插件通道。
 2. **TRAE 版本与站点未定**，账号体系与签到入口依赖产品版本确认。
 3. **凭据可用性未校验**。登录成功仅代表 Cookie 已保存；失效只能在调用平台接口时暴露，届时需补充 `/accounts/verify` 与状态流转。
 4. **无自动化测试**，Phase 3 起接口复杂度上升，回归依赖手工验证。

@@ -1,7 +1,7 @@
 <!--
   额度管理：按账号展示最新一批额度快照。
 
-  页面打开只读本地快照（/quotas/list），不触发平台请求；只有单账号的「刷新」
+  页面打开只读本地快照（/quotas/list），不触发平台请求；只有单账号的「刷新额度」
   才会真实查询该账号平台额度并写入快照——不提供一键批量刷新，避免一次点击对
   多个平台连续发起请求。分组明细照平台原始结构展示，不合并成单一总数：
   套餐基础、赠送、购买、奖励的可用性与期限各不相同，合并会掩盖差异。
@@ -11,11 +11,10 @@
     <div class="toolbar">
       <h2>额度管理</h2>
       <span class="note">{{ cards.length }} 个账号</span>
-      <button class="am-btn" :disabled="loading" @click="load">刷新列表</button>
     </div>
 
     <p class="hint">
-      各账号的「刷新」会真实查询该平台额度并保存快照；打开页面本身不发平台请求。
+      各账号的「刷新额度」会真实查询该平台额度并保存快照；打开页面本身不发平台请求。
       平台未返回的数值显示为「—」，不按 0 处理。
     </p>
 
@@ -44,7 +43,7 @@
             :disabled="refreshing.has(card.account.id)"
             @click="refreshOne(card.account)"
           >
-            {{ refreshing.has(card.account.id) ? '查询中…' : '刷新' }}
+            {{ refreshing.has(card.account.id) ? '查询中…' : '刷新额度' }}
           </button>
         </header>
 

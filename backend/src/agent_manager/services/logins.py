@@ -12,7 +12,8 @@ credentials 表。
 - `external`（TRAE、Qoder CN）：外壳开分区窗口登录，主进程回传会话 Cookie 到
   `/logins/submit`。TRAE 的完成判定除 Cookie 外还认页面存储里的 JWT，回传内容
   因此可能带 `access_token` 与 `cookie_expires_at`；标识与打码手机号由
-  `GetUserInfo` 取回，并覆盖历史值。Qoder CN 只回传 Cookie。
+  `GetUserInfo` 取回，并覆盖历史值。Qoder CN 只回传 Cookie，账号 uid 由网页
+  额度接口尽力回填，页面探测到的邮箱/昵称优先。
 
 手工录入凭据与用户自行粘贴 Cookie 的入口均已停用。后端不启动浏览器，
 只在外壳打开登录页后做服务端轮询。
@@ -25,6 +26,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from ..adapters.base import BillingError, LoginMode, PlatformAuth, get_platform
+from ..adapters.qoder import billing as qoder_billing
 from ..adapters.trae import billing as trae_billing
 from ..adapters.workbuddy import oauth as workbuddy_oauth
 from ..models.account import Account
@@ -120,6 +122,15 @@ class LoginService:
 
         account = AccountService.get_account(db, session.account_id)
 
+        # Qoder CN 的账号 uid 只能从网页接口取；失败不影响凭据保存，只留日志
+        qoder_profile = None
+        profile_note = ""
+        if account.platform == "Qoder CN" and cookies:
+            try:
+                qoder_profile = qoder_billing.fetch_profile(PlatformAuth(cookies=cookies))
+            except BillingError as exc:
+                profile_note = f"账号信息查询失败：{exc.message}"
+
         # 有访问令牌时以令牌为主凭据：TRAE 的数据面鉴权走 Cloud-IDE-JWT，会话
         # Cookie 里没有该值，只能从页面存储取。Cookie 一并保留——令牌通常只有
         # 数小时有效期，过期后要靠会话重新换，删掉它就得让用户重登一次。
@@ -149,6 +160,7 @@ class LoginService:
                 CredentialPayload(
                     kind=CredentialKind.COOKIE,
                     cookies=cookies,
+                    platform_uid=((qoder_profile.uid or None) if qoder_profile else None),
                     expires_at=_as_utc(payload.cookie_expires_at),
                 ),
             )
@@ -160,11 +172,24 @@ class LoginService:
         else:
             identity_note = ""
 
-        # 账号标识为空时用探测结果补上；用户填过的值不被平台返回值覆盖
+        # 账号标识为空时用探测结果补上；用户填过的值不被平台返回值覆盖。
+        # Qoder CN 的页面探测常拿不到可读身份，此时用网页接口返回的 uid 兜底。
         resolved = resolve_identity(payload.identity)
-        identified = bool(resolved) and not (account.account_identifier or "").strip()
-        if identified:
+        identified = False
+        identity_source = ""
+        if bool(resolved) and not (account.account_identifier or "").strip():
             account.account_identifier = resolved.value
+            identified = True
+            identity_source = resolved.kind
+        if (
+            not identified
+            and qoder_profile
+            and qoder_profile.identifier
+            and not (account.account_identifier or "").strip()
+        ):
+            account.account_identifier = qoder_profile.identifier
+            identified = True
+            identity_source = "qoder-uid"
 
         session.status = LoginStatus.SUCCESS.value
         session.message = "凭据已保存，尚未校验"
@@ -172,7 +197,7 @@ class LoginService:
         detail += "，含访问令牌）" if token else "）"
         detail += "，尚未校验"
         if identified:
-            detail += f"；账号标识已自动识别（来源 {resolved.kind}）"
+            detail += f"；账号标识已自动识别（来源 {identity_source}）"
         elif payload.identity is None:
             detail += "；未收到身份候选"
         else:
@@ -186,6 +211,10 @@ class LoginService:
         ))
         if token_probes:
             detail += "；" + " | ".join(token_probes[:2])
+        if profile_note:
+            detail += f"；{profile_note}"
+        elif qoder_profile and qoder_profile.uid:
+            detail += "；平台账号 uid 已回填"
         if identity_note:
             detail += f"；{identity_note}"
         OperationLogService.record(db, "login.submit", account_id=account.id, message=detail)

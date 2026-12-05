@@ -126,8 +126,8 @@ start → awaiting_user ──主进程命中会话 Cookie──→ success
 | --- | --- | --- |
 | 会话状态 | `services/logins.py` | 终态 `{success, failed, expired}` 不可再改；超时由 `get()` 兜底改写 |
 | 登录态分区 | Electron `persist:login-<accountId>` | 每账号一个，落在便携数据目录的 `electron/Partitions/` 下；关闭窗口不清理 |
-| 凭据 | 经 `AccountService.save_credential()` | 唯一调用方是本模块：WorkBuddy 存 `oauth`，TRAE 有令牌时存 `token`，取不到令牌时存 `cookie`，Qoder CN 只回传 Cookie、存 `cookie` |
-| 账号标识 | `services/identity.py` 的 `resolve()`；TRAE 另有 `GetUserInfo` 回填 | 探测路径只在标识为空时回填；TRAE 的平台返回值会覆盖历史标识（该字段系统专写，历史值来自误抓时期） |
+| 凭据 | 经 `AccountService.save_credential()` | 唯一调用方是本模块：WorkBuddy 存 `oauth`，TRAE 有令牌时存 `token`，取不到令牌时存 `cookie`，Qoder CN 只回传 Cookie、存 `cookie`，并由网页额度接口回填 `platform_uid` |
+| 账号标识 | `services/identity.py` 的 `resolve()`；TRAE 另有 `GetUserInfo` 回填，Qoder CN 用网页额度接口的 `user_id` 兜底 | 探测路径只在标识为空时回填；TRAE 的平台返回值会覆盖历史标识（该字段系统专写，历史值来自误抓时期）；Qoder CN 优先用探测到的邮箱/昵称 |
 | 平台域名映射 | `login-window.ts` 的 `PLATFORM_DOMAINS` | 决定提交哪些 Cookie；新增平台必须同步 |
 
 实现中的约定：

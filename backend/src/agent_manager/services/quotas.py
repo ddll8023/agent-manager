@@ -3,7 +3,8 @@
 
 一次刷新写一批快照：同一 `fetched_at` 下的每行对应平台的一个额度分组。分组由
 平台决定，不预设数量——WorkBuddy 返回套餐基础 / 赠送 / 购买 / 奖励四类，TRAE 只有
-一个总积分窗口。不就地更新历史记录，额度变化只能靠时间序列还原。
+一个总积分窗口，Qoder CN 返回套餐额度 / 资源包 / 组织资源包三类。不就地更新历史
+记录，额度变化只能靠时间序列还原。
 
 平台能力以 `verified_capabilities` 为准：未验证的平台直接拒绝，不返回
 「暂无数据」这类看起来正常、实际永远为空的结果。
@@ -15,6 +16,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from ..adapters.base import BillingError, PlatformCapability, get_platform
+from ..adapters.qoder import billing as qoder_billing
 from ..adapters.trae import billing as trae_billing
 from ..adapters.workbuddy import billing as workbuddy_billing
 from ..models.account import Account
@@ -31,6 +33,7 @@ MAX_SCAN_ROWS = 2000
 QUOTA_CLIENTS = {
     "WorkBuddy": workbuddy_billing,
     "TRAE": trae_billing,
+    "Qoder CN": qoder_billing,
 }
 
 

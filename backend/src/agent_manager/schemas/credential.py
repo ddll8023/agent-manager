@@ -5,7 +5,8 @@
 
 写入形态有三种：`oauth`（WorkBuddy 插件授权换到的令牌）、`token`（TRAE 窗口里取到的
 访问令牌，同时保留会话 Cookie——TRAE 的接口用 Cookie 即可鉴权，令牌只是兜底）、
-`cookie`（窗口登录未取到令牌，Qoder CN 只走这条）。`manual` 只用于读回历史数据。
+`cookie`（窗口登录未取到令牌，Qoder CN 只走这条；Qoder CN 的 uid 在登录提交时
+由网页额度接口回填到 `platform_uid`）。`manual` 只用于读回历史数据。
 
 读取侧只暴露 `CredentialSummary`，不含 secret、cookie 值与令牌。
 

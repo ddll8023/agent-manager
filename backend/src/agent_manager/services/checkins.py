@@ -17,6 +17,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from ..adapters.base import BillingError, PlatformCapability, get_platform
+from ..adapters.qoder import billing as qoder_billing
 from ..adapters.trae import billing as trae_billing
 from ..adapters.workbuddy import billing as workbuddy_billing
 from ..models.account import Account
@@ -32,6 +33,7 @@ MAX_PAGE_SIZE = 100
 CHECKIN_CLIENTS = {
     "WorkBuddy": workbuddy_billing,
     "TRAE": trae_billing,
+    "Qoder CN": qoder_billing,
 }
 
 # 平台结果语义 → 落库状态。already 不算失败，但也不是本次领取

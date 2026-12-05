@@ -1,8 +1,8 @@
 # 额度与签到
 
-返回 [项目结构](../项目结构文档.md)。本页覆盖两个平台的额度查询与签到：WorkBuddy（Phase 3.1）与 TRAE（Phase 4）。
+返回 [项目结构](../项目结构文档.md)。本页覆盖三个平台的额度查询与签到：WorkBuddy（Phase 3.1）、TRAE（Phase 4）与 Qoder CN。
 
-两个适配器把各自响应归一化成 `adapters/base.py` 里的同一组类型（`QuotaSummary`、`CheckinStatus`、`CheckinResult`、`BillingError`），服务层按平台分派客户端，不按平台名分支。
+三个适配器把各自响应归一化成 `adapters/base.py` 里的同一组类型（`QuotaSummary`、`CheckinStatus`、`CheckinResult`、`BillingError`），服务层按平台分派客户端，不按平台名分支。
 
 ## WorkBuddy
 
@@ -60,7 +60,7 @@
 
 ### 刷新策略
 
-- 页面打开不发平台请求，只有点卡片上的「刷新」才调用。
+- 页面打开不发平台请求，只有点卡片上的「刷新额度」才调用。
 - 不提供一键批量刷新：一次点击对多个账号连续打平台，会触发频率限制，且额度接口没有幂等保证。
 - 失败也要写一条 `quota.refresh` 失败日志并提交：额度为空时，日志是区分「没查」与「查了失败」的唯一依据。
 
@@ -97,7 +97,7 @@ HTTP 401 单独映射为「令牌已失效，请重新登录」，不混进平�
 - 状态查询已实测 → 界面照常渲染状态；
 - 领取未实测 → 界面仍允许点击，但按钮旁标注「未实测」，`CheckinStatusRead.claim_verified` 为 `false`。
 
-服务层因此**不**用 `verified_capabilities` 拦截 `claim`：领取是唯一能产出验证结果的动作，要求先验证再允许调用会把入口锁死。硬条件仍是平台有适配器、账号启用、令牌可用。没有适配器的平台（当前 TRAE）在进入这条路径前就被拒绝。
+服务层因此**不**用 `verified_capabilities` 拦截 `claim`：领取是唯一能产出验证结果的动作，要求先验证再允许调用会把入口锁死。硬条件仍是平台有适配器、账号启用、凭据可用。当前三个已登记平台都有签到适配器；没有适配器的平台在进入这条路径前就会被拒绝。
 
 状态：WorkBuddy 三项已全部实测（2026-12-04 实测领取 `credit=100`、`streak_days=36`），`verified_capabilities` 含 `login` / `quota` / `checkin`，`claim_verified` 恒为真。该字段保留给后续接入的平台，不要因为当前恒真就删掉。
 
@@ -175,12 +175,65 @@ uid 从令牌 payload 的 `data.id` 取，不依赖凭据里的 `platform_uid`�
 
 三条件里最容易漏的是 `req_source`：报错文案是「The submitted order parameters are incorrect. Please try placing the order again」，字面像订单参数，实际是请求体为空，不会通过重试恢复。
 
+## Qoder CN
+
+三条接口，均对 `qoder.com.cn`，都在 `adapters/qoder/billing.py`：
+
+| 用途 | 请求 |
+| --- | --- |
+| 额度与身份 | `GET /api/v2/me/usages/big_model_credits` |
+| 签到状态 | `GET /sash/api/v1/me/campaigns?clientType=10&forceRefresh=true` |
+| 签到领取 | `POST /sash/api/v1/me/campaigns/{campaignId}/claim` |
+
+鉴权只用网页会话 Cookie；`openapi.qoder.com.cn` 的 Bearer 令牌是另一条路，本项目不采集 PAT。请求头分两类：
+
+- 额度与身份：`Cookie`、`x-requested-with: XMLHttpRequest`、浏览器 UA 与 `Referer`；
+- 签到：在 Cookie 基础上必须带 `Cosy-ClientType: 10` 与客户端 UA `Qoder`。实测只带浏览器 UA 时 `campaigns` 恒为空，加上这两个头才会下发每日领取活动；`clientType=10` 查询参数不能替代请求头。
+
+写操作另加 `Origin`、`Content-Type: application/json` 与 `{}` 体；有 `qodercsrftoken` Cookie 时一并带 `X-CSRF-TOKEN`。本次实测账号的 Cookie 中没有 CSRF 键，未带该头也领取成功；代码在存在该 Cookie 时仍会发送，不把它当硬条件。
+
+### 额度归一化
+
+响应按三个资源块分组，每块下的 `quota_detail[]` 才是逐包明细，行字段为 `limit_value` / `used_value` / `remaining_value`：
+
+| 响应块 | 落库 `quota_type` | 展示名 |
+| --- | --- | --- |
+| `plan_quota` | `qoder_plan` | 套餐额度 |
+| `resource_package_quota` | `qoder_addon` | 资源包 |
+| `dedicated_resource_package_quota` | `qoder_org` | 组织资源包 |
+
+按资源块求和落一行，unit 固定 `credits`；块缺失或明细全为 0 时不落行，不补 0。现有快照表没有包名与到期时间字段，因此不逐包落库。
+
+同一响应返回 `user_id`：登录提交时尽力写入凭据的 `platform_uid`；页面探测到邮箱或昵称时优先作为账号标识，uid 只作兜底。查询失败不影响凭据保存，原因写入登录日志。
+
+### 签到归一化
+
+`campaigns` 里只认 `actionType == "CLAIM_BENEFIT"` 的行，`VIEW_DETAILS` 等活动不参与判定：
+
+- `active`：存在签到活动；
+- `checked_in`：存在签到活动且没有 `CLAIMABLE`；
+- `daily_credit` / `today_credit`：签到行 `benefit.amount` 之和；
+- `claim_button_text`：有 `CLAIMABLE` 时为「立即领取」。
+
+领取接口幂等：`replayed: true`、HTTP 409 或 `result == "ALREADY_CLAIMED"` 都按「今日已签到」返回，不算失败。国际版需要的设备风控头在 CN 不适用。
+
+### 验证状态
+
+2026-12-05 本机实测通过：
+
+- 额度：返回套餐额度 300、资源包 100，`user_id` 可读；
+- 签到状态：`active=true`、`claimable=true`、`daily_credit=100`，活动窗口 10:00–次日 09:59（UTC+8）；
+- 领取：`outcome=success`、`credit=100`；领取后资源包由 100 增至 200，签到状态变为 `checked_in=true`。
+
+`verified_capabilities` 因此含 `LOGIN` / `QUOTA` / `CHECKIN`，`claim_verified` 为真。
+
 ## 凭据取用
 
-平台调用需要 `access_token`、`platform_uid`、`domain` 三项，统一走 `AccountService.credential_payload(db, account)`：
+平台调用的凭据统一走 `AccountService.credential_payload(db, account)`，由适配器决定用其中哪些字段：
 
 - 只允许服务层调用；接口层只能拿 `to_read()` 的摘要，不回传明文。
-- 只接受 `kind == oauth` 且有 `oauth` 的凭据；cookie 凭据直接报「请先登录」。
+- `oauth` 凭据提供 `access_token` / `domain` / `platform_uid`（WorkBuddy）；`token` 凭据提供访问令牌并同时保留 Cookie（TRAE）；`cookie` 凭据只有会话 Cookie（Qoder CN，`platform_uid` 在登录时由网页额度接口回填）。
+- 服务层只要求「`oauth` 或 `cookies` 至少一项非空」；具体用令牌还是 Cookie 由客户端决定，不在这里按平台判断。
 - 密文损坏或密钥不匹配时返回 `None`，由调用方转成 400 文案，不抛 500。
 
 ## 前端页面

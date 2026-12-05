@@ -9,8 +9,8 @@
 `verified_capabilities` 是「本机实测通过什么」，只能由真实调用成功来填。
 两者必须分开：把声明当实现用，界面就会渲染出必然失败的按钮。
 
-`login_modes` 已被 `/accounts/platforms` 与登录弹窗消费。能力现状：WorkBuddy 的
-login / quota / checkin 与 TRAE 的 quota / checkin 均已实测通过。
+`login_modes` 已被 `/accounts/platforms` 与登录弹窗消费。能力现状：WorkBuddy 三项、
+TRAE 的 quota / checkin 与 Qoder CN 的三项均已本机实测。
 
 本模块同时承载平台调用的共用模型（`PlatformAuth`、`QuotaSummary`、
 `CheckinStatus`、`CheckinResult`、`Profile`）与数值解析工具：适配器把各自响应
@@ -97,15 +97,18 @@ PLATFORMS: dict[str, PlatformSpec] = {
     "Qoder CN": PlatformSpec(
         key="Qoder CN",
         display_name="Qoder CN",
-        # 国内站与 qoder.com.cn 共用登录页；额度与签到尚未接入
+        # 额度与签到走网页同源接口，只认登录窗口保存的会话 Cookie
         login_modes=(LoginMode.EXTERNAL,),
         capabilities=frozenset({
             PlatformCapability.LOGIN,
             PlatformCapability.QUOTA,
+            PlatformCapability.CHECKIN,
         }),
-        # 登录已在本机实测通过；额度与签到尚未接入
+        # 三条链路均在本机实测（2026-12-05）：登录、额度明细、签到状态与领取
         verified_capabilities=frozenset({
             PlatformCapability.LOGIN,
+            PlatformCapability.QUOTA,
+            PlatformCapability.CHECKIN,
         }),
         login_url="https://qoder.com.cn/users/sign-in",
     ),

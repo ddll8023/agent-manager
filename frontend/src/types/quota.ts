@@ -30,6 +30,10 @@ const QUOTA_TYPE_LABELS: Record<string, string> = {
   benefit: '平台奖励',
   // TRAE 只给一个总额度窗口，不分包
   credit: '积分余额',
+  // Qoder CN 按网页额度明细的三类资源块汇总
+  qoder_plan: '套餐额度',
+  qoder_addon: '资源包',
+  qoder_org: '组织资源包',
 };
 
 export function quotaTypeLabel(type: string | null): string {
