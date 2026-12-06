@@ -92,6 +92,8 @@
 | 1003 | `inactive` | `failed` | 活动未开放 |
 | 10000 | — | `failed` | 瞬时错误，抛 `BillingError` 由调用方处理 |
 
+领取结果不以业务码为唯一依据：`claim_checkin` 先查一次状态（今日已签直接返回 `already`），领取后再复查一次。复查显示今日已签时，即使领取接口返回未知业务码，也按成功/已签处理——平台可能在已签到时返回非 0 码。复查本身失败时退回业务码判定，不把网络问题算成签到失败。
+
 HTTP 401 单独映射为「令牌已失效，请重新登录」，不混进平台业务异常。
 
 `reward_unit` 留 `null`：领取接口只返回数值不声明单位，补一个单位就是猜测。
@@ -248,9 +250,9 @@ uid 从令牌 payload 的 `data.id` 取，不依赖凭据里的 `platform_uid`�
 | --- | --- | --- |
 | `pages/quotas/QuotasView.vue` | `/accounts/list` + `/quotas/list` | 打开只读本地；只有单卡刷新才打平台；分组进度条按 `used/total` 计算 |
 | `pages/checkins/CheckinsView.vue` | `/accounts/list` + `/checkins/overview` + `/checkins/records` | 打开即查平台状态；单账号签到；历史分页；`claim_verified` 为假时标注「未实测」 |
-| `pages/dashboard/DashboardView.vue` | 三个本地接口 | 首页不发平台请求；签到状态由最近 50 条记录推导，只认当天 `success` / `already_checked` |
+| `pages/dashboard/DashboardView.vue` | `/accounts/list` + `/quotas/list` + `/checkins/overview` | 账号与额度读本地；签到状态与签到页同源实时查询，查询失败显示「状态未知」 |
 
-首页判定今日签到只认当天且成功的记录：有失败记录不等于已签，把「有记录」当「已签」会把失败误报成成功。后端时间是无时区 UTC，比较日期前必须补 `Z` 再取本地日期。
+首页不再由本地签到记录推导今日状态：平台侧已签、本地没有记录时，两处会显示相反。签到状态直接取 `/checkins/overview`，与签到页同一口径；查询失败按「状态未知」展示，不当成未签到。
 
 ## 常见误改点
 

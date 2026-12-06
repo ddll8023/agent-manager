@@ -92,7 +92,9 @@ PLATFORMS: dict[str, PlatformSpec] = {
             PlatformCapability.QUOTA,
             PlatformCapability.CHECKIN,
         }),
-        login_url="https://www.trae.cn",
+        # 首页的登录按钮会跳 /api/login，该地址是客户端唤起链接（网页访问 404），
+        # 窗口必须直接加载网页登录页
+        login_url="https://www.trae.cn/login",
     ),
     "Qoder CN": PlatformSpec(
         key="Qoder CN",

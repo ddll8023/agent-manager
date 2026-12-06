@@ -11,6 +11,7 @@
 拒绝，并在状态里给出原因，而不是返回「未签到」这种会误导的默认值。
 """
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 from fastapi import HTTPException
@@ -23,6 +24,7 @@ from ..adapters.workbuddy import billing as workbuddy_billing
 from ..models.account import Account
 from ..models.checkin_record import CheckinRecord
 from ..schemas.checkins import CheckinRecordPage, CheckinResultRead, CheckinStatusRead
+from ..schemas.credential import CredentialPayload
 from . import credentials as credential_store
 from .accounts import AccountService
 from .operation_logs import OperationLogService
@@ -54,13 +56,38 @@ class CheckinService:
 
     @staticmethod
     def overview(db: Session) -> list[CheckinStatusRead]:
-        """按账号返回状态。单个账号失败只写进该条的 `error`，不影响其余账号。"""
+        """按账号返回状态。单个账号失败只写进该条的 `error`，不影响其余账号。
+
+        平台查询彼此独立，串行执行会让首页等待各平台耗时之和。这里先在主线程
+        取出每个账号的凭据，再用线程池并发请求；worker 不访问 Session——
+        SQLAlchemy Session 与 SQLite 连接都不能跨线程共用。
+        """
         accounts = db.query(Account).order_by(Account.created_at).all()
-        return [CheckinService._status_of(db, account) for account in accounts]
+        jobs = [
+            (account, AccountService.credential_payload(db, account)) for account in accounts
+        ]
+        if not jobs:
+            return []
+        with ThreadPoolExecutor(max_workers=min(len(jobs), 4)) as pool:
+            return list(
+                pool.map(
+                    lambda job: CheckinService._status_from_credential(job[0], job[1]),
+                    jobs,
+                )
+            )
 
     @staticmethod
     def _status_of(db: Session, account: Account) -> CheckinStatusRead:
-        """查询单账号状态，所有可预期失败都转成 `error` 文案。
+        """查询单账号状态；凭据在主线程取出后再发平台请求。"""
+        return CheckinService._status_from_credential(
+            account, AccountService.credential_payload(db, account)
+        )
+
+    @staticmethod
+    def _status_from_credential(
+        account: Account, credential: CredentialPayload | None
+    ) -> CheckinStatusRead:
+        """由账号与凭据构造签到状态；不访问数据库，供线程池并发调用。
 
         「状态查询已验证」与「领取已实测」是两件事：状态接口本机实测通过，
         所以未实测领取时仍然渲染状态，只把 `claim_verified` 置假由界面标注。
@@ -77,7 +104,6 @@ class CheckinService:
             base.error = f"{spec.display_name} 的签到适配器未实现"
             return base
 
-        credential = AccountService.credential_payload(db, account)
         if credential is None or (not credential.oauth and not credential.cookies):
             base.error = "账号没有可用凭据，请先登录"
             return base

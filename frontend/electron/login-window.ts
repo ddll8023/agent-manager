@@ -2,9 +2,11 @@
  * 登录窗口与授权页打开能力。
  *
  * 两种用途，由 `LoginParams.mode` 决定：
- * - `external`：开独立分区窗口（`persist:login-<accountId>`），轮询该分区的会话
- *   Cookie，命中后连同身份探测结果回调 `/logins/submit`。TRAE 的登录态不在 Cookie
- *   里，完成判定额外认页面存储中的 JWT，并回传令牌与 Cookie 到期时间。
+ * - `external`：开窗前清空该账号分区的 Cookie 与 localStorage，再开独立分区窗口
+ *   （`persist:login-<accountId>`）轮询会话 Cookie，命中后连同身份探测结果回调
+ *   `/logins/submit`。TRAE 的登录态不在 Cookie 里，完成判定额外认页面存储中的 JWT，
+ *   并回传令牌与 Cookie 到期时间。登录页自身跳转导致的 `ERR_ABORTED` 不判失败，
+ *   由轮询与窗口关闭兜底。
  * - `oauth`：只承载平台登录页，凭据由后端轮询换 token 得到，主进程不读 Cookie。
  *
  * 授权页优先交给系统浏览器（`shell:openExternal`）：内嵌窗口的 UA 会被平台判为
@@ -124,6 +126,17 @@ async function openLogin(params: LoginParams): Promise<{ ok: boolean; message?: 
   const partition = `persist:login-${params.accountId}`;
   const accountSession = session.fromPartition(partition);
 
+  // 重新登录必须从干净分区开始：persist 分区会保留上一次的会话 Cookie 与
+  // localStorage（TRAE 的 Cloud-IDE-JWT 存在后者），不清掉的话首个轮询就会
+  // 命中旧凭据，把过期登录态当成新登录再提交一次。
+  if (params.mode !== 'oauth') {
+    try {
+      await accountSession.clearStorageData({ storages: ['cookies', 'localstorage'] });
+    } catch (error) {
+      console.warn('[login] 清理登录分区数据失败：', (error as Error).message);
+    }
+  }
+
   const win = new BrowserWindow({
     width: 480,
     height: 760,
@@ -193,13 +206,17 @@ async function openLogin(params: LoginParams): Promise<{ ok: boolean; message?: 
   try {
     await win.loadURL(params.loginUrl);
   } catch (error) {
-    if (timer) {
-      clearInterval(timer);
+    // 页面自身的跳转会以 ERR_ABORTED 中断 loadURL，这不代表加载失败：
+    // 登录是否完成由 Cookie / JWT 轮询判定，窗口被关闭时再按失败回报。
+    if ((error as { code?: string }).code !== 'ERR_ABORTED') {
+      if (timer) {
+        clearInterval(timer);
+      }
+      settled = true;
+      await reportFailure(params, 'network', `登录页加载失败：${(error as Error).message}`);
+      win.close();
+      return { ok: false, message: '登录页加载失败' };
     }
-    settled = true;
-    await reportFailure(params, 'network', `登录页加载失败：${(error as Error).message}`);
-    win.close();
-    return { ok: false, message: '登录页加载失败' };
   }
   return { ok: true };
 }
@@ -212,17 +229,20 @@ function platformCookies(cookies: Cookie[], platform: string): Cookie[] {
   return cookies.filter((cookie) => domains.some((domain) => (cookie.domain ?? '').includes(domain)));
 }
 
+/** 单个 Cookie 是否为登录会话凭据：名单命中、非埋点、值长度达下限。 */
+function isSessionCookie(cookie: Cookie): boolean {
+  const name = cookie.name.toLowerCase();
+  if (TELEMETRY_PREFIXES.some((prefix) => name.startsWith(prefix))) {
+    return false;
+  }
+  if ((cookie.value ?? '').length < MIN_SESSION_VALUE_LENGTH) {
+    return false;
+  }
+  return SESSION_COOKIE_NAMES.some((hint) => name === hint || name.includes(hint));
+}
+
 function hasSessionCookie(cookies: Cookie[], platform: string): boolean {
-  return platformCookies(cookies, platform).some((cookie) => {
-    const name = cookie.name.toLowerCase();
-    if (TELEMETRY_PREFIXES.some((prefix) => name.startsWith(prefix))) {
-      return false;
-    }
-    if ((cookie.value ?? '').length < MIN_SESSION_VALUE_LENGTH) {
-      return false;
-    }
-    return SESSION_COOKIE_NAMES.some((hint) => name === hint || name.includes(hint));
-  });
+  return platformCookies(cookies, platform).some(isSessionCookie);
 }
 
 async function submitCookies(
@@ -234,13 +254,18 @@ async function submitCookies(
   const scoped = platformCookies(cookies, params.platform);
   const cookieHeader = scoped.map((cookie) => `${cookie.name}=${cookie.value}`).join('; ');
 
-  // 取最早到期的持久 Cookie：会话级 Cookie（无 expirationDate）不参与，
-  // 它们随窗口关闭消失，不能代表凭据可用期
+  // 只有会话类 Cookie 的到期时间能代表凭据可用期：埋点与 WAF Cookie 的寿命
+  // 远短于登录态（如 Qoder 的 acw_tc 只有 30 分钟），参与计算会把可用凭据
+  // 误判成已过期。同一账号可能有多个会话 Cookie，取最晚到期的那个。
+  // 会话级 Cookie（无 expirationDate）随窗口关闭消失，不参与。
   const persistent = scoped.filter(
-    (cookie) => typeof cookie.expirationDate === 'number' && cookie.expirationDate > 0,
+    (cookie) =>
+      isSessionCookie(cookie) &&
+      typeof cookie.expirationDate === 'number' &&
+      cookie.expirationDate > 0,
   );
   const cookieExpiresAt = persistent.length
-    ? new Date(Math.min(...persistent.map((cookie) => cookie.expirationDate as number)) * 1000).toISOString()
+    ? new Date(Math.max(...persistent.map((cookie) => cookie.expirationDate as number)) * 1000).toISOString()
     : undefined;
 
   // 优先级：页面真实响应（CDP）→ Cookie 里的 JWT → 页面内探测

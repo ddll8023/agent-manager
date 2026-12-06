@@ -80,6 +80,11 @@ const starting = ref(false);
 const platformSpec = ref<PlatformInfo | null>(null);
 
 let timer: number | undefined;
+/** 同一次轮询未返回前不再发起下一次，避免慢响应互相覆盖状态。 */
+let tickInFlight = false;
+/** 连续失败次数；单次抖动不应让弹窗永久停在等待态。 */
+let pollFailures = 0;
+const MAX_POLL_FAILURES = 3;
 
 const desktopReady = typeof window !== 'undefined' && Boolean(window.desktop);
 
@@ -100,7 +105,7 @@ const beginLabel = computed(() => (supportsOAuth.value ? '在浏览器中授权'
 
 const beginHint = computed(() =>
   supportsOAuth.value
-    ? '点击下方按钮会在浏览器打开授权页，完成手机号登录后自动保存凭据与账号标识。'
+    ? '点击下方按钮会在浏览器打开授权页，完成手机号登录后自动保存；完成后本页会自动更新，浏览器页可直接关闭。'
     : '点击下方按钮打开登录窗口，在其中完成登录；成功后窗口自动关闭并保存凭据。',
 );
 const waiting = computed(
@@ -192,6 +197,10 @@ async function begin(): Promise<void> {
       if (!created.auth_url) {
         throw new Error('未取得授权地址');
       }
+      // 系统通知用于提示仍停留在浏览器的用户；被拒绝也不影响登录
+      if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+        void Notification.requestPermission();
+      }
       const opened = await window.desktop.openExternal(created.auth_url);
       if (!opened.ok) {
         throw new Error(opened.message ?? '无法打开浏览器');
@@ -234,21 +243,39 @@ async function begin(): Promise<void> {
 
 function startPolling(): void {
   stopPolling();
+  pollFailures = 0;
   timer = window.setInterval(tick, 2000);
 }
 
 async function tick(): Promise<void> {
   const id = session.value?.id;
-  if (!id) {
+  if (!id || !props.visible) {
     return;
   }
+  if (session.value && LOGIN_TERMINAL_STATUSES.includes(session.value.status)) {
+    stopPolling();
+    return;
+  }
+  if (tickInFlight) {
+    return;
+  }
+  tickInFlight = true;
   try {
     const next = await pollLogin(id);
+    pollFailures = 0;
+    // 请求期间弹窗已关闭、切换了会话（重试）或已进入终态时，旧响应不再写回
+    if (!props.visible || session.value?.id !== id) {
+      return;
+    }
+    if (session.value && LOGIN_TERMINAL_STATUSES.includes(session.value.status)) {
+      return;
+    }
     session.value = next;
     if (LOGIN_TERMINAL_STATUSES.includes(next.status)) {
       stopPolling();
       if (next.status === 'success') {
         ElMessage.success('登录成功，凭据已保存');
+        notifyLoginSuccess();
         if (props.account) {
           await window.desktop?.closeLogin(props.account.id);
         }
@@ -256,7 +283,25 @@ async function tick(): Promise<void> {
       }
     }
   } catch {
-    stopPolling();
+    // 后端 OAuth 单次推进可能超过前端超时；连续失败才停，单次抖动继续等
+    pollFailures += 1;
+    if (pollFailures >= MAX_POLL_FAILURES) {
+      stopPolling();
+    }
+  } finally {
+    tickInFlight = false;
+  }
+}
+
+/** 授权在系统浏览器里完成，切走后看不到应用内提示；补一条系统通知。 */
+function notifyLoginSuccess(): void {
+  try {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
+      return;
+    }
+    new Notification('登录成功', { body: '授权已完成，可关闭浏览器页面' });
+  } catch {
+    // 通知不可用时静默，登录结果不受影响
   }
 }
 

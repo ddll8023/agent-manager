@@ -1,15 +1,15 @@
 <!--
   首页总览。
 
-  数据源只有本地接口：账号列表、额度快照、签到记录。首页刻意不调用平台接口，
-  否则每次进入都要等平台响应；额度与签到显示的是「最近一次刷新/签到」的结果，
-  从未查询过的账号显示「未刷新」而不是 0。
+  额度来自本地快照，签到状态与签到管理页同源：都走 `/checkins/overview`
+  实时查询平台。两处不能各用一份数据，否则平台侧已签、本地没有记录时会
+  显示成未签到。查询失败的账号显示「状态未知」，不按未签到处理。
 -->
 <template>
   <div class="dash">
     <div class="section-head">
       <h2>今日概览</h2>
-      <span class="note">数据来源：账号列表 + 本地额度快照与签到记录</span>
+      <span class="note">数据来源：账号列表 + 本地额度快照 + 实时签到状态</span>
       <button class="am-btn" :disabled="loading" @click="load">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M21 12a9 9 0 1 1-3-6.7" />
@@ -127,10 +127,15 @@
             </td>
             <td class="is-num">{{ quotaText(account.id) }}</td>
             <td>
-              <span v-if="checkinToday[account.id]" class="am-tag am-tag--ok">已签到</span>
+              <span
+                v-if="!checkinStatuses[account.id] || checkinStatuses[account.id].error"
+                class="am-tag am-tag--mute"
+                :title="checkinStatuses[account.id]?.error ?? '签到状态查询失败'"
+              >状态未知</span>
+              <span v-else-if="checkinStatuses[account.id].checked_in" class="am-tag am-tag--ok">已签到</span>
               <span v-else class="am-tag am-tag--mute">未签到</span>
             </td>
-            <td class="is-mono">{{ formatTime(account.updated_at) }}</td>
+            <td class="is-mono">{{ toLocalMinute(account.updated_at) }}</td>
           </tr>
           <tr v-if="!accounts.length">
             <td colspan="7" class="empty-cell">{{ loading ? '加载中…' : '暂无数据' }}</td>
@@ -145,19 +150,26 @@
 import { computed, onMounted, ref } from 'vue';
 import { listAccounts } from '../../api/accounts';
 import { listQuotas } from '../../api/quotas';
-import { listCheckinRecords } from '../../api/checkins';
+import { getCheckinOverview } from '../../api/checkins';
 import { getPlatformMeta, getStatusMeta, type Account } from '../../types/account';
+import type { CheckinStatus } from '../../types/checkin';
+import { toLocalMinute } from '../../utils/datetime';
 import { maskIdentifier } from '../../utils/mask';
 import { formatQuota, quotaUnitLabel, type AccountQuota } from '../../types/quota';
 
 const accounts = ref<Account[]>([]);
 const quotas = ref<AccountQuota[]>([]);
-/** 账号 id → 今日是否已签到。只由本地签到记录推导，不在首页触发平台查询 */
-const checkinToday = ref<Record<string, boolean>>({});
+/** 账号 id → 平台实时签到状态；与签到管理页共用同一接口，不另存一份口径 */
+const checkinStatuses = ref<Record<string, CheckinStatus>>({});
 const loading = ref(false);
 const error = ref('');
 
-/** 拉本地数据。签到记录失败不阻断首页主体，额度与账号照常展示。 */
+/**
+ * 拉账号与额度；签到状态单独加载。
+ *
+ * 平台签到查询可能比本地接口慢得多，放进同一个 Promise.all 会让账号和
+ * 额度一起等超时。签到列在结果返回前显示「状态未知」。
+ */
 async function load(): Promise<void> {
   loading.value = true;
   error.value = '';
@@ -165,46 +177,27 @@ async function load(): Promise<void> {
     const [accountList, quotaList] = await Promise.all([listAccounts(), listQuotas()]);
     accounts.value = accountList;
     quotas.value = quotaList;
-    await loadCheckins();
   } catch (err) {
     error.value = (err as Error).message;
   } finally {
     loading.value = false;
   }
+  void loadCheckins();
 }
 
 /**
- * 取最近 50 条签到记录推导今日状态。
- *
- * 判定只认当天且 success / already_checked 的记录：失败记录会留在历史里，
- * 若把「有记录」当成「已签」会把失败误报成成功。
+ * 拉取实时签到状态；失败时清空并按「状态未知」展示。
+ * 既不能把查询失败当成未签到，也不能把上一次的旧状态留到这次失败之后。
  */
 async function loadCheckins(): Promise<void> {
   try {
-    const page = await listCheckinRecords({ page: 1, page_size: 50 });
-    const today = localDateString(new Date());
-    const map: Record<string, boolean> = {};
-    for (const record of page.items) {
-      if (record.account_id in map) {
-        continue;
-      }
-      const day = localDateString(new Date(`${record.attempted_at}Z`));
-      map[record.account_id] =
-        day === today && (record.status === 'success' || record.status === 'already_checked');
-    }
-    checkinToday.value = map;
+    const overview = await getCheckinOverview();
+    checkinStatuses.value = Object.fromEntries(
+      overview.map((status) => [status.account_id, status] as const),
+    );
   } catch {
-    checkinToday.value = {};
+    checkinStatuses.value = {};
   }
-}
-
-/** 后端时间是 naive UTC，末尾补 Z 再取本地日期，避免跨日判断偏移 8 小时。 */
-function localDateString(date: Date): string {
-  if (Number.isNaN(date.getTime())) {
-    return '';
-  }
-  const pad = (input: number) => String(input).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 onMounted(load);
@@ -226,7 +219,7 @@ const stats = computed(() => {
     active,
     disabled: total - enabled,
     abnormal,
-    latest: latest ? formatTime(latest) : '',
+    latest: latest ? toLocalMinute(latest) : '',
   };
 });
 
@@ -241,25 +234,28 @@ const platforms = computed(() => {
   const quotaByAccount = new Map(quotas.value.map((item) => [item.account_id, item]));
   return Array.from(grouped, ([name, list]) => {
     // 额度只累加同单位值：跨单位相加没有意义，单位不一致时整体不给合计
-    const known = list
+    const quotaKnown = list
       .map((account) => quotaByAccount.get(account.id))
       .filter((item): item is AccountQuota => Boolean(item) && item!.remaining_total !== null);
-    const units = new Set(known.map((item) => item.snapshots[0]?.unit ?? ''));
+    const units = new Set(quotaKnown.map((item) => item.snapshots[0]?.unit ?? ''));
     const remaining =
-      known.length && units.size === 1
-        ? known.reduce((sum, item) => sum + (item.remaining_total ?? 0), 0)
+      quotaKnown.length && units.size === 1
+        ? quotaKnown.reduce((sum, item) => sum + (item.remaining_total ?? 0), 0)
         : null;
-    const checkedIds = list.filter((account) => checkinToday.value[account.id]);
+    // 只统计拿到有效状态的账号：查询失败的账号显示「状态未知」，不能算作未签到
+    const checkinKnown = list
+      .map((account) => checkinStatuses.value[account.id])
+      .filter((status): status is CheckinStatus => Boolean(status) && !status!.error);
     return {
       name,
       meta: getPlatformMeta(name),
       total: list.length,
-      active: list.filter((a) => a.status === 'ACTIVE').length,
+      active: list.filter((a) => a.status === 'ACTIVE' && a.enabled).length,
       abnormal: list.filter((a) => a.status === 'EXPIRED' || a.status === 'ERROR').length,
       remaining,
-      unit: remaining === null ? '' : quotaUnitLabel(known[0]?.snapshots[0]?.unit ?? null),
-      checkedCount: checkedIds.length,
-      checkedTotal: list.length,
+      unit: remaining === null ? '' : quotaUnitLabel(quotaKnown[0]?.snapshots[0]?.unit ?? null),
+      checkedCount: checkinKnown.filter((status) => status.checked_in).length,
+      checkedTotal: checkinKnown.length,
     };
   });
 });
@@ -275,11 +271,6 @@ function quotaText(accountId: string): string {
 
 /** 账号标识脱敏：规则集中在 utils/mask.ts，与账号页共用。 */
 const mask = maskIdentifier;
-
-/** 后端返回 ISO 字符串，统一裁到分钟便于表格对齐。 */
-function formatTime(value: string): string {
-  return value.replace('T', ' ').slice(0, 16);
-}
 </script>
 
 <style scoped>

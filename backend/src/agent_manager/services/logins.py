@@ -131,6 +131,12 @@ class LoginService:
             except BillingError as exc:
                 profile_note = f"账号信息查询失败：{exc.message}"
 
+        # 身份查询期间用户可能已取消或会话已超时；已进入终态时不再保存凭据，
+        # 也不把状态改回 success
+        db.refresh(session)
+        if session.status in TERMINAL_STATUSES:
+            return session
+
         # 有访问令牌时以令牌为主凭据：TRAE 的数据面鉴权走 Cloud-IDE-JWT，会话
         # Cookie 里没有该值，只能从页面存储取。Cookie 一并保留——令牌通常只有
         # 数小时有效期，过期后要靠会话重新换，删掉它就得让用户重登一次。
@@ -290,6 +296,14 @@ class LoginService:
         try:
             token = workbuddy_oauth.fetch_token(state)
         except workbuddy_oauth.OAuthError as exc:
+            if exc.transient:
+                # 网络抖动或平台 5xx：保持等待，由会话有效期兜底。一次抖动就
+                # 落终态会让用户被迫重走一遍授权页。
+                return
+            # 网络调用期间用户可能已取消或会话已超时，写终态前以库内状态为准
+            db.refresh(session)
+            if session.status in TERMINAL_STATUSES:
+                return
             session.status = LoginStatus.FAILED.value
             session.failure_reason = LoginFailure.NETWORK.value
             session.message = exc.message
@@ -320,6 +334,11 @@ class LoginService:
             identity_error = exc.message
 
         account = AccountService.get_account(db, session.account_id)
+        # 取身份期间用户可能已取消或会话已超时；已进入终态时不再保存凭据、
+        # 也不把状态改回 success，否则取消操作会被后到的轮询覆盖
+        db.refresh(session)
+        if session.status in TERMINAL_STATUSES:
+            return
         expires_in = int(token.get("expiresIn") or 0)
         AccountService.save_credential(
             db,

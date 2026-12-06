@@ -37,7 +37,7 @@
 | 2 | `GET /v2/plugin/auth/token?state=…` | 换取 `accessToken` / `refreshToken` / `expiresIn` / `domain`；用户未完成时业务码 `11217` |
 | 3 | `GET /v2/plugin/login/account?state=…` | 带 `Authorization: Bearer`，返回 `nickname` / `phoneNumber` / `uid`；刚签发令牌时会返回 `12151`，需重试 |
 
-`state` 存进 `login_sessions.oauth_state`（模型无此列的老库由启动时 `ensure_columns()` 幂等补列）。轮询推进放在 `LoginService.get()`：`/logins/poll` 每 2 秒触发一次，未完成静默返回，只有真正的接口失败才落终态。
+`state` 存进 `login_sessions.oauth_state`（模型无此列的老库由启动时 `ensure_columns()` 幂等补列）。轮询推进放在 `LoginService.get()`：`/logins/poll` 每 2 秒触发一次，未完成静默返回。网络异常与平台 5xx 属于瞬时错误，同样静默等待直到会话超时；只有业务错误才落终态。写终态或写凭据前会重新读取库内状态，用户已取消或已超时的会话不会被后到的轮询改回 `success`。
 
 账号标识按 `nickname → phoneNumber → uid` 回填；手机号另外打码存进 `accounts.phone_hint`（如 `153****8976`），昵称是随机串时靠它分辨账号。令牌以 `kind=oauth` 的 `OAuthTokens` 加密落库，额度与签到后续复用同一 access。
 
@@ -48,11 +48,11 @@ TRAE 走窗口通道时存 `kind=token`，结构同样是 `OAuthTokens`，区别
 
 ### 窗口登录通道（`external`）
 
-外壳开独立分区窗口加载平台登录页，主进程轮询该分区的会话 Cookie；命中后把 Cookie 与身份候选交给 `/logins/submit`。
+外壳在开窗前清空该账号分区的 Cookie 与 localStorage，再开独立分区窗口加载平台登录页，主进程轮询该分区的会话 Cookie；命中后把 Cookie 与身份候选交给 `/logins/submit`。
 
 TRAE 的接口鉴权用 `Authorization: Cloud-IDE-JWT`，这个值不在 Cookie 里，而是页面存储的 `localStorage["Cloud-IDE-Token"]`。因此 TRAE 的完成判定除 Cookie 外还认存储里的 JWT，并把令牌与 Cookie 到期时间一并提交。账号身份也不再依赖页面文本探测：登录后调 `GetUserInfo` 取 `ScreenName` 与打码手机号。
 
-提交字段 `access_token` / `access_token_expires_at` / `cookie_expires_at` 均可选。凭据的 `expires_at` 取令牌与 Cookie 中较晚的一个——TRAE 的令牌只有 8 小时，Cookie 才是长期有效的那个。
+提交字段 `access_token` / `access_token_expires_at` / `cookie_expires_at` 均可选。凭据的 `expires_at` 取令牌与 Cookie 中较晚的一个——TRAE 的令牌只有 8 小时，Cookie 才是长期有效的那个。`cookie_expires_at` 只统计会话类 Cookie（与完成判定同一份名单），并取其中最晚的到期时间：WAF 与埋点 Cookie 的寿命远短于登录态，混入计算会把可用凭据误判成已过期。
 
 #### 身份探测
 
@@ -93,7 +93,7 @@ TRAE 的接口鉴权用 `Authorization: Cloud-IDE-JWT`，这个值不在 Cookie 
 | `backend/.../models/login_session.py` | `login_sessions` 表：平台、账号、方式、状态、失败原因、过期时间、`oauth_state` |
 | `backend/.../schemas/logins.py` | `LoginStart` / `LoginCookieSubmit` / `IdentityHints` / `LoginFail` / `LoginRead` |
 | `backend/.../api/logins.py` | 五个路由，`session_id` 走查询参数 |
-| `frontend/electron/login-window.ts` | 分区窗口与 Cookie 轮询、`oauth` 登录页窗口、`shell:openExternal`、成功/失败回调与超时关闭 |
+| `frontend/electron/login-window.ts` | 分区窗口与 Cookie 轮询、开窗前清空分区登录态、`oauth` 登录页窗口、`shell:openExternal`、成功/失败回调与超时关闭 |
 | `frontend/electron/preload.ts` | 只暴露 `openLogin` / `closeLogin` / `openExternal` |
 | `frontend/src/components/LoginDialog.vue` | 按平台声明的 `oauth` / `external` 分支：前者打开系统浏览器授权，后者开窗口登录；轮询会话状态 |
 | `frontend/src/types/desktop.d.ts` | `window.desktop` 类型；浏览器态为 undefined |
@@ -107,9 +107,10 @@ TRAE 的接口鉴权用 `Authorization: Cloud-IDE-JWT`，这个值不在 Cookie 
 ```text
 oauth（WorkBuddy）
 start → awaiting_user ──后端轮询换到 token──→ success（写凭据 + 回填标识）
-                      ├─窗口关闭 / 用户取消────→ expired
+                      ├─用户取消──────────────→ expired
                       ├─超过设置的有效期───────→ expired
-                      └─授权接口报错──────────→ failed（network）
+                      ├─网络异常 / 平台 5xx────→ awaiting_user（继续轮询）
+                      └─业务错误──────────────→ failed（network）
 
 external（TRAE / Qoder CN）
 start → awaiting_user ──主进程命中会话 Cookie──→ success
@@ -125,7 +126,7 @@ start → awaiting_user ──主进程命中会话 Cookie──→ success
 | 状态／资源 | 权威维护位置 | 生命周期与约束 |
 | --- | --- | --- |
 | 会话状态 | `services/logins.py` | 终态 `{success, failed, expired}` 不可再改；超时由 `get()` 兜底改写 |
-| 登录态分区 | Electron `persist:login-<accountId>` | 每账号一个，落在便携数据目录的 `electron/Partitions/` 下；关闭窗口不清理 |
+| 登录态分区 | Electron `persist:login-<accountId>` | 每账号一个，落在便携数据目录的 `electron/Partitions/` 下；关闭窗口不清理，但再次发起登录前会清空该分区的 Cookie 与 localStorage，避免旧凭据被当成新登录 |
 | 凭据 | 经 `AccountService.save_credential()` | 唯一调用方是本模块：WorkBuddy 存 `oauth`，TRAE 有令牌时存 `token`，取不到令牌时存 `cookie`，Qoder CN 只回传 Cookie、存 `cookie`，并由网页额度接口回填 `platform_uid` |
 | 账号标识 | `services/identity.py` 的 `resolve()`；TRAE 另有 `GetUserInfo` 回填，Qoder CN 用网页额度接口的 `user_id` 兜底 | 探测路径只在标识为空时回填；TRAE 的平台返回值会覆盖历史标识（该字段系统专写，历史值来自误抓时期）；Qoder CN 优先用探测到的邮箱/昵称 |
 | 平台域名映射 | `login-window.ts` 的 `PLATFORM_DOMAINS` | 决定提交哪些 Cookie；新增平台必须同步 |
@@ -143,5 +144,7 @@ start → awaiting_user ──主进程命中会话 Cookie──→ success
 
 - 登录页若要求扫码、短信或滑块，由用户在窗口内人工完成，程序不代填。
 - 分区 Cookie 命中即成功，不做「登录后能否调通接口」的验证；误判的代价是凭据不可用，要等额度/签到接入后才能发现。
+- 重新登录会清空该账号分区的 Cookie 与 localStorage，平台侧的「记住我」不会生效，需重新完成一次登录。
+- 登录页自身的跳转会以 `ERR_ABORTED` 中断加载，这不代表失败；是否完成由 Cookie/JWT 轮询判定，窗口被关闭时才按失败回报。
 - 同一账号已有登录窗口时，再次点击只会聚焦旧窗口，不会新建会话；旧会话超时后需重新发起。
 - 便携数据目录不可写时回退系统默认位置，此时登录分区也随之迁移，旧分区中的登录态不会跟随。

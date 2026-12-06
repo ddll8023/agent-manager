@@ -48,12 +48,17 @@ USER_AGENT = (
 
 
 class OAuthError(Exception):
-    """授权链路失败。message 可直接作为界面提示。"""
+    """授权链路失败。message 可直接作为界面提示。
 
-    def __init__(self, message: str, status: int = 502) -> None:
+    `transient` 标记可重试的瞬时错误（网络抖动、平台 5xx）：轮询方据此保持
+    等待而不是把会话判死。
+    """
+
+    def __init__(self, message: str, status: int = 502, transient: bool = False) -> None:
         super().__init__(message)
         self.message = message
         self.status = status
+        self.transient = transient
 
 
 class Authorization:
@@ -157,9 +162,13 @@ def _request(method: str, path: str, headers: dict[str, str], body: dict | None 
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
             raw = response.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
-        raise OAuthError(f"授权接口返回 HTTP {exc.code}", status=exc.code) from exc
-    except urllib.error.URLError as exc:
-        raise OAuthError(f"无法连接授权接口：{exc.reason}") from exc
+        # 5xx 是平台侧瞬时故障，轮询侧应保持等待
+        raise OAuthError(
+            f"授权接口返回 HTTP {exc.code}", status=exc.code, transient=exc.code >= 500
+        ) from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        reason = getattr(exc, "reason", exc)
+        raise OAuthError(f"无法连接授权接口：{reason}", transient=True) from exc
 
     try:
         parsed = json.loads(raw)

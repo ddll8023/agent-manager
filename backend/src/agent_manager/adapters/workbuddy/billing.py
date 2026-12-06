@@ -86,7 +86,7 @@ def fetch_checkin_status(auth: PlatformAuth) -> CheckinStatus:
     return CheckinStatus(
         active=bool(data.get("active")),
         # 平台同时返回下划线与驼峰两种写法，取到任一即可
-        checked_in=bool(data.get("today_checked_in") or data.get("todayCheckedIn")),
+        checked_in=_checked_in(data),
         streak_days=_int(data.get("streak_days")),
         daily_credit=_num(data.get("daily_credit")),
         today_credit=_num(data.get("today_credit")),
@@ -102,14 +102,40 @@ def fetch_checkin_status(auth: PlatformAuth) -> CheckinStatus:
 def claim_checkin(auth: PlatformAuth) -> CheckinResult:
     """执行签到。
 
-    已签到、不满足条件、活动未开放都按结果返回而不是抛错：这三种是签到流程的
+    平台不直接返回「是否生效」，领取成功也可能返回非 0 业务码；因此以签到
+    状态接口为准：领取前已签直接返回 already，领取后再复查一次，今日已签即
+    视为成功。只有复查未签且业务码非成功时才抛错。
+    已签到、不满足条件、活动未开放仍按结果返回而不是抛错：这三种是签到流程的
     正常分支，调用方需要据此更新状态，不能当异常中断。
     """
+    try:
+        before = _post(PATH_CHECKIN_STATUS, auth, "签到状态接口")
+    except BillingError:
+        # 领前状态只用于快速返回「已签」；查询失败不阻断领取
+        before = {}
+    if _checked_in(before):
+        return CheckinResult(outcome="already", message="今日已签到")
+
     payload = _send(PATH_CHECKIN_CLAIM, auth, "签到接口")
     code = int(payload.get("code") or 0)
     data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
     message = str(payload.get("msg") or "")
 
+    try:
+        after = _post(PATH_CHECKIN_STATUS, auth, "签到状态接口")
+        checked_in = _checked_in(after)
+    except BillingError:
+        # 复查失败时退回业务码判定，把网络问题算成签到失败会误导用户
+        checked_in = False
+
+    if checked_in:
+        # 状态接口确认今天已签：code 为 0 是本次领取，其它码说明此前已完成
+        return CheckinResult(
+            outcome="success" if code == 0 else "already",
+            credit=_num(data.get("credit")),
+            streak_days=_int(data.get("streak_days")),
+            message=str(data.get("message") or message or "签到成功"),
+        )
     if code == 0:
         return CheckinResult(
             outcome="success",
@@ -124,6 +150,11 @@ def claim_checkin(auth: PlatformAuth) -> CheckinResult:
     if code == CODE_CHECKIN_INACTIVE:
         return CheckinResult(outcome="inactive", message=message or "签到活动未开放")
     raise BillingError(message or f"签到接口业务码 {code}", status=code)
+
+
+def _checked_in(data: dict) -> bool:
+    """状态接口同时返回下划线与驼峰两种写法，任一为真即算已签。"""
+    return bool(data.get("today_checked_in") or data.get("todayCheckedIn"))
 
 
 def _post(path: str, auth: PlatformAuth, label: str) -> dict:
